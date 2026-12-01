@@ -28,7 +28,12 @@ export function createState(rnd = Math.random) {
   }
   return {
     gid: Math.floor(rnd() * 1e9), b, turn: 0, n: 0,
-    winner: null, reason: '', phase: 'lobby',
+    winner: null, reason: '',
+    phase: 'lobby',   // lobby → countdown → play
+    seat: '',         // кто из гостей занял место напарника
+    ready: false,     // напарник нажал «Готов»
+    paused: false,    // партия остановлена, пока напарника нет
+   
     names: ['Игрок 1', 'Игрок 2'], limit: 600, clock: [600000, 600000], level: 1,
     bonusOn: true, bonuses: [], frozen: {}, lost: [[], []], log: [],
   };
@@ -201,7 +206,8 @@ export function isValidState(s) {
     return !!s && Array.isArray(s.b) && s.b.length === N &&
       s.b.every((row) => Array.isArray(row) && row.length === N && row.every(piece)) &&
       [0, 1, 2, 3].includes(s.turn) && Number.isInteger(s.n) && Number.isInteger(s.gid) &&
-      [null, 0, 1].includes(s.winner) && ['lobby', 'play'].includes(s.phase) &&
+      [null, 0, 1].includes(s.winner) && ['lobby', 'countdown', 'play'].includes(s.phase) &&
+      typeof s.seat === 'string' && typeof s.ready === 'boolean' && typeof s.paused === 'boolean' &&
       Array.isArray(s.names) && s.names.length === 2 && s.names.every((x) => typeof x === 'string') &&
       Array.isArray(s.clock) && s.clock.every(Number.isFinite) && Number.isFinite(s.limit) &&
       Array.isArray(s.bonuses) && s.bonuses.every((x) => isSquare([x.r, x.c]) && Object.hasOwn(BONUS, x.type)) &&

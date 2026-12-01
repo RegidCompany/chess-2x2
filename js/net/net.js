@@ -1,7 +1,7 @@
 // Связь через публичные MQTT-ретрансляторы (без прямых соединений между игроками).
 import { BROKERS } from '../core/config.js';
 
-export function createNet({ code, me, onMessage, onChange }) {
+export function createNet({ code, me, ident, onMessage, onChange }) {
   const seen = new Set();
   const outTopic = `c2x2/${code}${me ? '/g' : '/h'}`;
   const inTopic = `c2x2/${code}${me ? '/h' : '/g'}`;
@@ -31,7 +31,7 @@ export function createNet({ code, me, onMessage, onChange }) {
     up: () => clients.some((c) => c.up),
     count: () => clients.filter((c) => c.up).length,
     send(msg, qos = 1) {
-      const data = JSON.stringify({ ...msg, id: Math.random().toString(36).slice(2, 10) });
+      const data = JSON.stringify({ ...msg, ...ident, id: Math.random().toString(36).slice(2, 10) });
       for (const c of clients) if (c.up) { try { c.publish(outTopic, data, { qos }); } catch { /* переподключится */ } }
     },
     revive() { for (const c of clients) if (!c.up && c.reconnect) { try { c.reconnect(); } catch { /* уже подключается */ } } },

@@ -1,24 +1,14 @@
 // Всё вокруг доски: карточки команд, очередь ходов, сообщения, меню, итог партии.
-import { TURN, TEAM, OWNER, NAMES, VAL, EMOTES, BROKERS } from '../core/config.js';
+import { TURN, TEAM, OWNER, NAMES, VAL, EMOTES, BROKERS, COUNTDOWN } from '../core/config.js';
 import { attacks } from '../core/rules.js';
-import { app, shown, isOnline, isPlaying, timeLeft } from '../store.js';
+import { app, now, shown, isOnline, isPlaying, isRunning, timeLeft } from '../store.js';
+import { $, esc, setHTML } from './dom.js';
 import { sendEmote } from '../net/social.js';
 import { pieceSVG } from './pieces.js';
 import { sfx, buzz } from './audio.js';
 import { confetti, toast } from './effects.js';
 
-export const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dotColor = (c) => `<span class="${c} sw"></span>`;
-const cache = new WeakMap();
-
-/** Меняет HTML только когда он действительно изменился (иначе сбиваются анимации и клики). */
-function setHTML(el, html) {
-  if (cache.get(el) === html) return false;
-  cache.set(el, html);
-  el.innerHTML = html;
-  return true;
-}
 
 const REASONS = {
   king: (w) => (w === 0 ? 'Король ботов съеден' : 'Съеден король вашей команды'),
@@ -50,7 +40,7 @@ function trophies(types, colors, lead) {
 
 function cards(s) {
   const diff = points(s.lost[1]) - points(s.lost[0]);
-  const botsTurn = isPlaying(s) && OWNER[TURN[s.turn]] === -1;
+  const botsTurn = isRunning(s) && OWNER[TURN[s.turn]] === -1;
   const level = ['лёгкие', 'нормальные', 'сложные'][s.level] || 'нормальные';
   const top = $('ct'), bottom = $('cb');
   top.classList.toggle('act', botsTurn);
@@ -58,8 +48,8 @@ function cards(s) {
 
   const me = app.me, myColor = me ? 'Y' : 'R', friend = me ? 'R' : 'Y';
   const on = isOnline();
-  const status = on ? 'в сети' : app.joined ? 'отключился' : me === 0 ? 'ещё не зашёл' : 'не в сети';
-  bottom.classList.toggle('act', isPlaying(s) && OWNER[TURN[s.turn]] === me);
+  const status = on ? 'в сети' : 'не в сети';
+  bottom.classList.toggle('act', isRunning(s) && OWNER[TURN[s.turn]] === me);
   setHTML(bottom, `<span class="dot${app.net?.up() ? ' on' : ''}"></span><div class="nm">${esc(s.names[me])} (вы)<div class="sub">${dotColor(myColor)}${NAMES[myColor]}. Напарник: ${esc(s.names[1 - me])}, ${dotColor(friend)}${NAMES[friend]}, ${status}</div>${trophies(s.lost[1], ['B', 'G'], diff)}</div><div class="clk" id="clock"></div>`);
 }
 
@@ -73,34 +63,51 @@ function turnStrip(s) {
 }
 
 function message(s, kingInDanger) {
-  const online = isOnline();
-  let html;
-  if (s.phase === 'lobby') {
-    if (app.me === 0 && app.mode === 'host') {
-      html = (online ? 'Друг подключился. Вы красные, он жёлтые, против двух ботов'
-        : `Ждём друга. Код игры: <b class="cd">${esc(app.code)}</b><br><small>или ссылка: ${esc(app.link)}</small>`) +
-        `<br><button data-new${online ? '' : ' disabled'}>Начать игру</button>`;
-    } else if (!app.net?.up()) html = 'Нет связи с серверами. Проверьте интернет или VPN…';
-    else if (!online) html = `Ищем игру с кодом <b class="cd">${esc(app.code)}</b>. Хост должен держать страницу открытой`;
-    else html = 'Ждём, пока хост начнёт игру…';
-  } else if (s.winner !== null) {
-    html = `${s.winner === 0 ? '<b>Победа!</b>' : '<b>Победили боты</b>'}: ${reason(s)}${app.me === 0 ? '<br><button data-new>Новая партия</button>' : ''}`;
-  } else {
+  let html = '';
+  if (s.phase === 'countdown') html = 'Приготовьтесь!';
+  else if (s.winner !== null) {
+    html = `${s.winner === 0 ? '<b>Победа!</b>' : '<b>Победили боты</b>'}: ${reason(s)}` +
+      (app.me === 0 ? '<br><button data-new>Новая партия</button>' : '<br>Новую партию открывает хост');
+  } else if (s.paused || !isOnline()) html = '<b>⏸ Пауза</b>';
+  else if (isPlaying(s)) {
     const color = TURN[s.turn], owner = OWNER[color];
     html = `Ход: <b class="${color}">${NAMES[color]}</b>, ` +
       (owner === app.me ? '<b>ваш ход</b>' : owner === -1 ? 'думает бот' : `ходит ${esc(s.names[owner])}`);
     if (kingInDanger) html += '<br><b class="alarm">⚠️ Король вашей команды под ударом!</b>';
   }
   if (app.warn) html += `<br><small class="warn">${esc(app.warn)}</small>`;
-  html += `<br><small>Связь с серверами: ${app.net ? app.net.count() : 0} из ${BROKERS.length}</small>`;
+  const sync = !isOnline() ? '🔴 Нет напарника' : app.synced && !app.pend ? `🟢 Синхронизировано · ${app.rtt} мс` : '🟡 Синхронизация…';
+  html += `<br><small>${sync} · серверы ${app.net ? app.net.count() : 0}/${BROKERS.length}</small>`;
   setHTML($('msg'), html);
+}
+
+let lastCount = 0;
+
+/** Затемнение поверх доски: стартовый отсчёт и пауза. */
+function veil(s) {
+  const counting = s.phase === 'countdown';
+  const stopped = isPlaying(s) && (s.paused || !isOnline());
+  $('veil').hidden = !counting && !stopped;
+  const num = counting ? Math.max(1, Math.ceil((COUNTDOWN - (now() - app.turnAt)) / 1000)) : 0;
+  if (num && num !== lastCount) sfx.ping();
+  lastCount = num;
+  if ($('veil').hidden) return;
+  $('veil').classList.toggle('count', counting);
+  setHTML($('veilBig'), counting ? `<b key="${num}">${Math.min(num, 3)}</b>` : '⏸');
+  $('vBtn').hidden = counting;
+  $('vBtn').textContent = app.me === 0 ? '📨 Отправить ссылку' : '🔄 Переподключиться';
+  $('veilText').textContent = counting ? 'Приготовьтесь!'
+    : !app.net?.up() ? 'Нет интернета или серверов связи. Переподключаемся…'
+      : app.busy ? 'Ваше место занял другой игрок.'
+        : !isOnline() ? (app.me === 0 ? 'Напарник отключился. Партия на паузе, время не идёт.' : 'Нет связи с хостом. Партия на паузе.')
+          : 'Возобновляем партию…';
 }
 
 export function renderPlayers() {
   const s = app.S;
   setHTML($('plist'), ['R', 'Y', 'B', 'G'].map((color) => {
     const o = OWNER[color], me = o === app.me, on = o === -1 || me || isOnline();
-    const status = o === -1 ? 'Бот' : me ? 'Это вы' : on ? 'В сети' : app.joined ? 'Отключился' : app.me === 0 ? 'Ещё не зашёл' : 'Не в сети';
+    const status = o === -1 ? 'Бот' : me ? 'Это вы' : on ? 'В сети' : 'Не в сети';
     return `<div class="pl"><span class="dot${on ? ' on' : ''}"></span><div class="nm">${o === -1 ? 'Бот' : esc(s.names[o])}<div class="sub">${dotColor(color)}${NAMES[color]}</div></div><span class="bd${on ? ' ok' : ''}">${status}</span></div>`;
   }).join(''));
   $('lnk').value = app.link;
@@ -120,13 +127,14 @@ export function renderHud(kingInDanger) {
   cards(s);
   turnStrip(s);
   message(s, kingInDanger);
+  veil(s);
   $('mdot').className = `dot${isOnline() ? ' on' : ''}`;
-  $('social').hidden = s.phase !== 'play';
+  $('social').hidden = !isRunning(s) || !isOnline();
   if ($('menu').open) renderPlayers();
 
   // «ваш ход» объявляем, когда доиграла анимация
   const idle = app.view.idle();
-  const myTurn = isPlaying(s) && OWNER[TURN[s.turn]] === app.me;
+  const myTurn = isRunning(s) && isOnline() && OWNER[TURN[s.turn]] === app.me;
   if (idle) {
     if (myTurn && wasMyTurn === false) { sfx.turn(); buzz(40); toast('Ваш ход!'); }
     wasMyTurn = myTurn;
@@ -138,7 +146,7 @@ export function renderHud(kingInDanger) {
   if (show) {
     $('rT').textContent = s.winner === 0 ? '🏆 Победа!' : 'Поражение';
     $('rS').textContent = reason(s);
-    $('rStat').textContent = `Ходов: ${s.n}. Очки за фигуры: вы ${points(s.lost[1])}, боты ${points(s.lost[0])}`;
+    $('rStat').textContent = `Ходов: ${s.n}. Очки за фигуры: вы ${points(s.lost[1])}, боты ${points(s.lost[0])}${app.me ? '. Новую партию открывает хост' : ''}`;
     $('rGo').hidden = app.me !== 0;
     if (finished !== s.gid) {
       finished = s.gid;

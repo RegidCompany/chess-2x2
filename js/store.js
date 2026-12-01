@@ -1,5 +1,5 @@
 // Общее состояние приложения и мелкие помощники.
-import { OWNER, TURN, TEAM } from './core/config.js';
+import { OWNER, TURN, TEAM, OFFLINE_AFTER } from './core/config.js';
 import { createState } from './core/rules.js';
 
 const safe = (kind) => ({
@@ -12,17 +12,29 @@ export const session = safe('sessionStorage');
 export const app = {
   S: createState(),
   me: 0,               // 0 = хост, 1 = друг
-  mode: '',            // 'host' | 'guest' | ''
+  mode: '',            // 'host' | 'guest' | '' (стартовый экран)
   code: '',
   link: '',
   myName: '',
-  turnAt: Date.now(),  // с какого момента идёт отсчёт часов
-  seen: 0,             // когда последний раз слышали друга
+  sid: '',             // постоянный номер вкладки (переживает перезагрузку)
+  inst: '',            // номер текущей загрузки страницы
+  turnAt: Date.now(),  // с какого момента идёт отсчёт часов или стартового таймера
+
+  // связь с напарником
+  seen: 0,             // когда последний раз слышали напарника
+  gone: false,         // напарник сам сообщил, что уходит
   joined: false,
+  peerInst: '',
+  synced: false,       // у обоих игроков одна и та же позиция
+  rtt: 0,              // задержка туда-обратно, мс
+  busy: false,         // место напарника занято другим человеком
+  pend: null,          // ход друга, ещё не подтверждённый хостом
+  readyFor: null,      // друг: в каком лобби нажал «Готов»
+  resignFor: null,     // друг: в какой партии нажал «Сдаться»
   warn: '',
+
   sel: null,           // выбранная клетка
   targets: [],
-  pend: null,          // ход друга, ещё не подтверждённый хостом
   partner: null,       // что сейчас выбирает напарник
   pingMode: false,
   settings: {
@@ -36,23 +48,29 @@ export const app = {
 };
 
 export const now = () => Date.now();
+export const randomId = () => Math.random().toString(36).slice(2, 10);
 
 /** Состояние, которое видит игрок: у друга свой ход показывается сразу. */
 export const shown = () => (app.pend ? app.pend.predicted : app.S);
 
-export function isOnline() {
-  const on = !!(app.net && app.net.up() && now() - app.seen < 12000);
-  if (on) app.joined = true;
-  return on;
-}
+/** Напарник на связи прямо сейчас. */
+export const isOnline = () =>
+  !!(app.net && app.net.up() && !app.gone && app.seen && now() - app.seen < OFFLINE_AFTER);
 
 export const isPlaying = (s = app.S) => s.phase === 'play' && s.winner === null;
-export const isMyTurn = () => !app.pend && isPlaying() && OWNER[TURN[app.S.turn]] === app.me;
+/** Партия идёт и не стоит на паузе. */
+export const isRunning = (s = app.S) => isPlaying(s) && !s.paused;
+export const isMyTurn = () => !app.pend && !app.busy && isRunning() && isOnline() &&
+  OWNER[TURN[app.S.turn]] === app.me;
 
 /** Сколько времени осталось у команды людей, мс. */
 export function timeLeft() {
   const s = app.S;
   let v = s.clock[0];
-  if (s.limit && isPlaying(s) && TEAM[TURN[s.turn]] === 0) v -= now() - app.turnAt;
+  if (s.limit && isRunning(s) && TEAM[TURN[s.turn]] === 0) {
+    // без связи часы на экране замирают
+    const until = isOnline() ? now() : Math.max(app.seen, app.turnAt);
+    v -= until - app.turnAt;
+  }
   return Math.max(0, v);
 }

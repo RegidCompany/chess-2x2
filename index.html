@@ -8,17 +8,41 @@
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/hud.css">
+<link rel="stylesheet" href="css/lobby.css">
 <link rel="stylesheet" href="css/effects.css">
 </head>
 <body>
 <div id="app">
   <div class="top"><b>Шахматы 2×2 <small id="ver"></small></b>
-    <span class="bt"><button class="g" id="bShare">Ссылка</button><button class="g" id="bMenu"><span class="dot" id="mdot"></span> Меню</button></span></div>
-  <div id="main">
+    <span class="bt" id="bar" hidden><button class="g" id="bShare">Ссылка</button><button class="g" id="bMenu"><span class="dot" id="mdot"></span> Меню</button></span></div>
+
+  <section id="lobby" hidden>
+    <div class="lb-col">
+    <div class="lb-code">Код игры<b id="lCode"></b></div>
+    <div class="lr" id="lInvite"><button id="lShare">📨 Пригласить друга</button><button class="g" id="lCopy">Копировать ссылку</button></div>
+    <div id="lSlots"></div>
+    </div>
+    <div class="lb-col">
+    <label for="lName">Ваше имя</label>
+    <input id="lName" maxlength="16" autocomplete="off">
+    <div class="opts">
+      <label>Время команды<select id="lim"><option value="0">Без лимита</option><option value="180">3 мин</option><option value="300">5 мин</option><option value="600">10 мин</option><option value="900">15 мин</option><option value="1800">30 мин</option></select></label>
+      <label>Боты<select id="lvl"><option value="0">Лёгкие</option><option value="1">Нормальные</option><option value="2">Сложные</option></select></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="bon"> Бонусы на доске</label>
+    <button id="lGo" class="wide big"></button>
+    <div id="lHint" aria-live="polite"></div>
+    <button class="g wide" id="lLeave">Выйти</button>
+    <small id="lNet"></small>
+    </div>
+  </section>
+
+  <div id="main" hidden>
     <div class="card" id="ct"></div>
     <div id="turns"></div>
     <div id="stage">
       <div id="board"></div>
+      <div id="veil" hidden><div id="veilBig"></div><div id="veilText"></div><button id="vBtn"></button></div>
       <div id="toasts" aria-live="polite"></div>
     </div>
     <div class="card" id="cb"></div>
@@ -30,11 +54,12 @@
 <div id="res" hidden><div class="rb"><div class="rt" id="rT"></div><div id="rS"></div><small id="rStat"></small><div class="row"><button id="rGo">Новая партия</button><button class="g" id="rX">Закрыть</button></div></div></div>
 
 <dialog id="start">
-  <h3>Шахматы 2×2</h3>
-  <p class="lead">Вы с другом против двух ботов</p>
-  <button id="sHost" class="wide">Создать игру</button>
-  <label for="sCode">Или войти по коду друга</label>
-  <div class="lr"><input id="sCode" maxlength="8" placeholder="КОД" autocapitalize="characters" autocomplete="off"><button id="sJoin">Войти</button></div>
+  <h3>♟ Шахматы 2×2</h3>
+  <p class="lead">Вы с другом в одной команде против двух ботов</p>
+  <button id="sResume" class="wide big" hidden>⏯ Продолжить партию</button>
+  <button id="sHost" class="wide big">➕ Создать новую игру</button>
+  <div class="or">или войти к другу</div>
+  <div class="lr"><input id="sCode" placeholder="Код или ссылка" autocomplete="off" autocapitalize="characters"><button id="sJoin">Войти</button></div>
 </dialog>
 
 <dialog id="menu">
@@ -48,15 +73,10 @@
   <label class="chk"><input type="checkbox" id="hints"> Подсказки об опасности</label>
   <label for="speed">Скорость анимации</label>
   <select id="speed"><option value="slow">Плавная</option><option value="normal">Обычная</option><option value="fast">Быстрая</option></select>
-  <div id="hostOnly">
-    <label for="lim">Время вашей команды (для новой партии)</label>
-    <select id="lim"><option value="0">Без лимита</option><option value="180">3 мин</option><option value="300">5 мин</option><option value="600" selected>10 мин</option><option value="900">15 мин</option><option value="1800">30 мин</option></select>
-    <label for="lvl">Сложность ботов (для новой партии)</label>
-    <select id="lvl"><option value="0">Лёгкая</option><option value="1" selected>Нормальная</option><option value="2">Сложная</option></select>
-    <label class="chk"><input type="checkbox" id="bon" checked> Бонусы на доске (для новой партии)</label>
-  </div>
-  <div class="row"><button id="bSave">Сохранить</button><button id="bNew" class="g">Новая партия</button><button class="g" id="bRes">Сдаться</button><button class="g" id="bClose">Закрыть</button></div>
-  <small><b>Команды.</b> Вы с другом против двух ботов. <b>Хост</b> играет красными (снизу), <b>друг</b> жёлтыми (сверху, доска у него повёрнута). Ходы по кругу: красные, синие, жёлтые, зелёные.<br>
+  <div class="row"><button id="bSave">Сохранить</button><button class="g" id="bClose">Закрыть</button></div>
+  <div class="row"><button id="bNew" class="g">Новая партия</button><button class="g" id="bRes">Сдаться</button><button class="g" id="bSync">🔄 Переподключиться</button><button class="g" id="bLeave">Выйти из игры</button></div>
+  <small><b>Старт.</b> Играть можно только вдвоём: друг заходит по ссылке и нажимает «Я готов», затем хост нажимает «Начать игру». Если кто-то отключился, партия встаёт на паузу и время не идёт.<br>
+  <b>Команды.</b> Вы с другом против двух ботов. <b>Хост</b> играет красными (снизу), <b>друг</b> жёлтыми (сверху, доска у него повёрнута). Ходы по кругу: красные, синие, жёлтые, зелёные.<br>
   <b>Победа:</b> съешьте любого короля ботов. Если съеден король кого-то из вас или вышло время, побеждают боты. Шаха и рокировки нет. Пешка становится ферзём на 11-й линии.<br>
   <b>Бонусы:</b> 🛡️ щит спасает фигуру от одного удара; ❄️ следующий соперник пропускает ход; ⏱️ +30 секунд вам (если подберёт бот, вы теряете 15).<br>
   <b>Подсказки:</b> красная рамка — вашу фигуру могут забрать; оранжевая точка — на этой клетке опасно.<br>

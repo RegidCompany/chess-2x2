@@ -1,5 +1,5 @@
 // Все настройки игры в одном месте.
-export const VER = 'v8';
+export const VER = 'v9';
 export const N = 14;
 export const ORDER = 'RNBQKBNR';
 
@@ -23,6 +23,11 @@ export const BONUS_EVERY = 5;        // новый бонус примерно �
 export const MAX_BONUSES = 2;        // сколько бонусов может лежать одновременно
 export const TIME_BONUS = 30000;     // мс: команда людей подобрала «Время»
 export const TIME_PENALTY = 15000;   // мс: боты подобрали «Время»
+
+// Синхронизация игроков, мс
+export const HELLO_EVERY = 1200;     // как часто друг сообщает хосту «я здесь, вижу ход №…»
+export const OFFLINE_AFTER = 6500;   // столько тишины означает, что напарник отключился
+export const COUNTDOWN = 3000;       // отсчёт перед стартом партии
 
 export const LOG_SIZE = 10;          // сколько последних ходов хранить для анимации у друга
 export const BOT_PAUSE = [450, 800]; // пауза бота после окончания анимации, мс

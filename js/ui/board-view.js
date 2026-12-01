@@ -316,7 +316,7 @@ export function createBoardView(root, { flip, onIdle }) {
         gid = s.gid;
         queuedN = s.n;
         reconcile(s);
-        if (s.n === 0 && (s.phase === 'play' || first)) intro();
+        if (s.n === 0 && (s.phase !== 'lobby' || first)) intro();
         return;
       }
       if (s.n !== queuedN) {

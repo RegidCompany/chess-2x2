@@ -22,6 +22,13 @@ test('начальная позиция: 64 фигуры, состояние к�
   assert.ok(isValidState(structuredClone(s)));
 });
 
+test('проверка состояния: этапы партии', () => {
+  const s = createState();
+  assert.ok(isValidState({ ...s, phase: 'countdown' }));
+  assert.ok(!isValidState({ ...s, phase: 'other' }));
+  assert.ok(!isValidState({ ...s, paused: undefined }));
+});
+
 test('ход пешкой на две клетки и очередь', () => {
   const s = createState();
   const ev = applyMove(s, [12, 6], [10, 6]);
