@@ -19,7 +19,7 @@ button.g{background:var(--card2)}
 .clk{font:600 1.3rem ui-monospace,Consolas,monospace;background:var(--card2);padding:4px 10px;border-radius:8px}
 .clk.low{color:#ff6b6b}
 .dot{width:10px;height:10px;border-radius:50%;flex:none}
-#board{display:grid;grid-template-columns:repeat(14,1fr);width:var(--w);height:var(--w);font-size:calc(var(--w)/14*.8);border-radius:8px;overflow:hidden}
+#board{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));grid-template-rows:repeat(14,minmax(0,1fr));aspect-ratio:1;width:var(--w);height:var(--w);font-size:calc(var(--w)/14*.8);border-radius:8px;overflow:hidden}
 .c{position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;line-height:1;user-select:none;-webkit-user-select:none}
 .x{visibility:hidden}
 .l{background:#ecdcb8}.d{background:#b0845a}
@@ -41,7 +41,7 @@ dialog small{display:block;margin-top:12px;color:var(--mut);line-height:1.4}
 </head>
 <body>
 <div id="app">
-  <div class="top"><b>♟&#xFE0E; Шахматы 2×2</b><span><button class="g" id="bShare">🔗 Ссылка</button> <button class="g" id="bMenu">⚙ Меню</button></span></div>
+  <div class="top"><b>♟&#xFE0E; Шахматы 2×2</b> <small id="ver" style="color:var(--mut)"></small><span><button class="g" id="bShare">🔗 Ссылка</button> <button class="g" id="bMenu">⚙ Меню</button></span></div>
   <div class="card" id="ct"></div>
   <div id="board"></div>
   <div class="card" id="cb"></div>
@@ -139,6 +139,9 @@ const me=join?1:0;
 let S=init(), conn=null, peer=null, link='', sel=null, targets=[], recvAt=Date.now();
 let myName=(localStorage.getItem('c2x2.name')||'').slice(0,16)||(me?'Игрок 2':'Игрок 1');
 const now=()=>Date.now();
+const VER='v3';let warn='';
+$('ver').textContent=VER;
+const CFG={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
 
 // ---------- время ----------
 function left(team){
@@ -164,9 +167,11 @@ setInterval(tick,250);
 function commit(){
   recvAt=now();
   try{localStorage.setItem('c2x2.S',JSON.stringify(S))}catch(e){}
-  if(conn&&conn.open)conn.send({t:'s',S});
+  sendState();
   draw();
 }
+function sendState(){if(conn&&conn.open)conn.send({t:'s',S,el:now()-recvAt,ver:VER})}
+setInterval(()=>{if(me===0)sendState()},4000); // страховка: периодически досылаем состояние
 function hostMove(from,to){
   if(S.phase!=='play'||S.winner!==null)return;
   const t=TEAM[TURN[S.turn]],spent=now()-recvAt;
@@ -187,14 +192,14 @@ function resign(){
 }
 function onGuest(m){
   if(m.t==='move'&&TEAM[TURN[S.turn]]===1)hostMove(m.from,m.to);
-  else if(m.t==='name'){S.names[1]=String(m.v).slice(0,16)||'Игрок 2';commit()}
+  else if(m.t==='name'){warn=m.ver===VER?'':'⚠ У друга другая версия страницы: пусть нажмёт Ctrl+F5';S.names[1]=String(m.v).slice(0,16)||'Игрок 2';commit()}
   else if(m.t==='resign'&&S.phase==='play'&&S.winner===null){S.winner=0;S.reason='resign';commit()}
 }
 function startHost(){
   let id=localStorage.getItem('c2x2.room');
   if(!id){id='c2x2-'+Math.random().toString(36).slice(2,8);localStorage.setItem('c2x2.room',id)}
   try{peer&&peer.destroy()}catch(e){}
-  peer=new Peer(id);
+  peer=new Peer(id,CFG);
   peer.on('open',()=>{link=location.origin+location.pathname+'?join='+id;draw()});
   peer.on('disconnected',()=>peer.reconnect());
   peer.on('error',e=>{
@@ -203,7 +208,7 @@ function startHost(){
   });
   peer.on('connection',c=>{
     conn=c;
-    c.on('open',()=>{c.send({t:'s',S});draw()});
+    c.on('open',()=>{sendState();draw()});
     c.on('data',onGuest);
     c.on('close',draw);
   });
@@ -211,13 +216,13 @@ function startHost(){
 // ---------- гость ----------
 function connect(){
   if(conn&&conn.open)return;
-  conn=peer.connect(join,{reliable:true});
-  conn.on('open',()=>{conn.send({t:'name',v:myName});draw()});
-  conn.on('data',d=>{if(d.t==='s'){S=d.S;recvAt=now();sel=null;targets=[];draw()}});
+  conn=peer.connect(join,{reliable:true,serialization:'json'});
+  conn.on('open',()=>{conn.send({t:'name',v:myName,ver:VER});draw()});
+  conn.on('data',d=>{if(d.t==='s'){const ch=S.turn!==d.S.turn||S.phase!==d.S.phase;S=d.S;recvAt=now()-(d.el||0);warn=d.ver===VER?'':'⚠ Версия страницы устарела: нажмите Ctrl+F5';if(ch){sel=null;targets=[]}draw()}});
   conn.on('close',()=>{draw();setTimeout(connect,2000)});
 }
 function startGuest(){
-  peer=new Peer();
+  peer=new Peer(undefined,CFG);
   peer.on('open',connect);
   peer.on('disconnected',()=>peer.reconnect());
   peer.on('error',e=>{
@@ -279,6 +284,7 @@ function draw(){
   }else{
     m.innerHTML='Ход: <b class="'+col+'">'+NAMES[col]+'</b> — '+(TEAM[col]===me?'<b>ваш ход</b>':'ходит '+esc(S.names[TEAM[col]]));
   }
+  if(warn)m.innerHTML+='<br><small style="color:#ffb347">'+warn+'</small>';
   if($('go'))$('go').onclick=newGame;
   tick();
 }
