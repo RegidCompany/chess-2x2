@@ -1,0 +1,14 @@
+/* Эффекты поверх доски и экрана */
+.fx{z-index:10}
+.spark,.ring,.float{position:absolute;pointer-events:none}
+.spark{width:calc(var(--bs)/75);height:calc(var(--bs)/75);border-radius:2px;box-shadow:0 0 6px rgba(255,255,255,.6)}
+.ring{width:calc(var(--bs)/14);height:calc(var(--bs)/14);border-radius:50%;border:3px solid;opacity:0}
+.float{font-weight:800;font-size:clamp(.85rem,calc(var(--bs)/30),1.3rem);white-space:nowrap;text-shadow:0 2px 4px #000,0 0 3px #000}
+#toasts{position:absolute;left:0;right:0;top:23%;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;z-index:15}
+.toast{background:rgba(18,20,27,.88);border:1px solid #444d68;border-radius:20px;padding:6px 14px;font-size:.85rem;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+.emote{position:fixed;bottom:18%;z-index:30;pointer-events:none;display:flex;flex-direction:column;align-items:center;font-size:2.8rem}
+.emote small{font-size:.75rem;background:rgba(0,0,0,.7);padding:2px 8px;border-radius:10px}
+.confetti{position:fixed;top:0;width:8px;height:13px;border-radius:2px;pointer-events:none;z-index:25}
+@media(prefers-reduced-motion:reduce){
+  .card.act,.cell::before,.cell::after,.bonus span,.bonus::before,.piece .body,.clk.low,.dots b{animation:none!important}
+}
