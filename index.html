@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Шахматы 2×2</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#1e1e24;color:#eee;margin:0;padding:8px;text-align:center}
+  #status{margin:6px 0;font-size:1.05rem}
+  #link{font-size:.85rem;opacity:.9;word-break:break-all}
+  button{padding:6px 12px;border-radius:6px;border:0;background:#4a6cf7;color:#fff;cursor:pointer}
+  #board{--s:min(94vw,78vh);display:grid;grid-template-columns:repeat(14,1fr);width:var(--s);height:var(--s);margin:8px auto;font-size:calc(var(--s)/14*.78)}
+  .c{display:flex;align-items:center;justify-content:center;cursor:pointer;line-height:1;user-select:none}
+  .x{visibility:hidden}
+  .l{background:#e8dcc0}.d{background:#a67c52}
+  .sel{outline:3px solid #fff;outline-offset:-3px}
+  .mv::after{content:"";width:28%;height:28%;border-radius:50%;background:rgba(0,0,0,.4);position:absolute}
+  .c{position:relative}
+  .R{color:#e74c3c}.B{color:#2e86de}.Y{color:#f1c40f}.G{color:#27ae60}
+  .p{text-shadow:0 0 2px #000,0 0 2px #000}
+</style>
+</head>
+<body>
+<h2 style="margin:4px">Шахматы 2×2</h2>
+<div id="status">Запуск…</div>
+<div id="link"></div>
+<div id="board"></div>
+<small>Команда A: красные + жёлтые · Команда B: синие + зелёные · Ход по кругу: К → С → Ж → З<br>
+Побеждает команда, съевшая любого короля соперника. Шаха и рокировки нет. Пешка → ферзь на 8-й линии.</small>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const N=14, ORDER='RNBQKBNR';
+const DIR={R:[-1,0],Y:[1,0],B:[0,1],G:[0,-1]};
+const TURN=['R','B','Y','G'], TEAM={R:0,Y:0,B:1,G:1};
+const NAMES={R:'Красные',B:'Синие',Y:'Жёлтые',G:'Зелёные'};
+const GLYPH={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'};
+
+const ok=(r,c)=>r>=0&&c>=0&&r<N&&c<N&&!((r<3||r>10)&&(c<3||c>10));
+
+function init(){
+  const b=Array.from({length:N},()=>Array(N).fill(null));
+  for(let i=0;i<8;i++){const k=3+i,p=ORDER[i];
+    b[13][k]={c:'R',t:p}; b[12][k]={c:'R',t:'P'};
+    b[0][k]={c:'Y',t:p};  b[1][k]={c:'Y',t:'P'};
+    b[k][0]={c:'B',t:p};  b[k][1]={c:'B',t:'P'};
+    b[k][13]={c:'G',t:p}; b[k][12]={c:'G',t:'P'};
+  }
+  return {b,turn:0,winner:null};
+}
+
+function moves(b,r,c){
+  const p=b[r][c],o=[];
+  const add=(y,x)=>{
+    if(!ok(y,x))return false;
+    const q=b[y][x];
+    if(q){if(TEAM[q.c]!==TEAM[p.c])o.push([y,x]);return false}
+    o.push([y,x]);return true;
+  };
+  if(p.t==='P'){
+    const [dr,dc]=DIR[p.c], y=r+dr, x=c+dc;
+    if(ok(y,x)&&!b[y][x]){
+      o.push([y,x]);
+      const start=(p.c==='R'&&r===12)||(p.c==='Y'&&r===1)||(p.c==='B'&&c===1)||(p.c==='G'&&c===12);
+      const y2=y+dr,x2=x+dc;
+      if(start&&ok(y2,x2)&&!b[y2][x2])o.push([y2,x2]);
+    }
+    const side=dr?[[dr,-1],[dr,1]]:[[-1,dc],[1,dc]];
+    for(const [a,d] of side){
+      const q=ok(r+a,c+d)&&b[r+a][c+d];
+      if(q&&TEAM[q.c]!==TEAM[p.c])o.push([r+a,c+d]);
+    }
+    return o;
+  }
+  if(p.t==='N'){
+    for(const [a,d] of [[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]])add(r+a,c+d);
+    return o;
+  }
+  if(p.t==='K'){
+    for(let a=-1;a<=1;a++)for(let d=-1;d<=1;d++)if(a||d)add(r+a,c+d);
+    return o;
+  }
+  const dirs=[];
+  if(p.t!=='B')dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+  if(p.t!=='R')dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+  for(const [a,d] of dirs){let y=r+a,x=c+d;while(add(y,x)){y+=a;x+=d}}
+  return o;
+}
+
+function apply(s,[r1,c1],[r2,c2]){
+  if(s.winner!==null)return false;
+  const p=s.b[r1]?.[c1];
+  if(!p||p.c!==TURN[s.turn])return false;
+  if(!moves(s.b,r1,c1).some(m=>m[0]===r2&&m[1]===c2))return false;
+  const q=s.b[r2][c2];
+  s.b[r2][c2]=p; s.b[r1][c1]=null;
+  if(p.t==='P'&&((p.c==='R'&&r2===5)||(p.c==='Y'&&r2===8)||(p.c==='B'&&c2===8)||(p.c==='G'&&c2===5)))p.t='Q';
+  if(q&&q.t==='K')s.winner=TEAM[p.c];
+  s.turn=(s.turn+1)%4;
+  return true;
+}
+
+// ---------- сеть (PeerJS, P2P) ----------
+let S=init(), me=0, conn=null, sel=null, targets=[];
+const join=new URLSearchParams(location.search).get('join');
+const $=id=>document.getElementById(id);
+
+const peer=new Peer();
+peer.on('error',e=>$('status').textContent='Ошибка сети: '+e.type);
+if(join){
+  me=1;
+  peer.on('open',()=>{
+    conn=peer.connect(join,{reliable:true});
+    conn.on('open',()=>draw());
+    conn.on('data',d=>{S=d;sel=null;targets=[];draw()});
+    conn.on('close',()=>$('status').textContent='Соперник отключился');
+  });
+}else{
+  peer.on('open',id=>{
+    const url=location.origin+location.pathname+'?join='+id;
+    $('link').innerHTML='Ссылка для друга: <b>'+url+'</b> <button id="cp">Копировать</button>';
+    $('cp').onclick=()=>navigator.clipboard.writeText(url);
+    draw();
+  });
+  peer.on('connection',c=>{
+    conn=c;
+    c.on('open',()=>{c.send(S);$('link').textContent='Друг подключён ✔';draw()});
+    c.on('data',m=>{
+      if(TEAM[TURN[S.turn]]===1&&apply(S,m.from,m.to)){c.send(S);draw()}
+    });
+    c.on('close',()=>$('status').textContent='Друг отключился');
+  });
+}
+
+// ---------- интерфейс ----------
+function click(r,c){
+  if(S.winner!==null||TEAM[TURN[S.turn]]!==me)return;
+  if(sel&&targets.some(t=>t[0]===r&&t[1]===c)){
+    if(me===0){apply(S,sel,[r,c]);conn&&conn.send(S)}
+    else conn&&conn.send({from:sel,to:[r,c]});
+    sel=null;targets=[];draw();return;
+  }
+  const p=S.b[r][c];
+  if(p&&p.c===TURN[S.turn]){sel=[r,c];targets=moves(S.b,r,c)}
+  else{sel=null;targets=[]}
+  draw();
+}
+
+function draw(){
+  const el=$('board');el.innerHTML='';
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+    const d=document.createElement('div');
+    if(!ok(r,c)){d.className='c x';el.appendChild(d);continue}
+    d.className='c '+((r+c)%2?'d':'l');
+    if(sel&&sel[0]===r&&sel[1]===c)d.classList.add('sel');
+    if(targets.some(t=>t[0]===r&&t[1]===c))d.classList.add('mv');
+    const p=S.b[r][c];
+    if(p){const s=document.createElement('span');s.className='p '+p.c;s.textContent=GLYPH[p.t];d.appendChild(s)}
+    d.onclick=()=>click(r,c);
+    el.appendChild(d);
+  }
+  const col=TURN[S.turn], mine=TEAM[col]===me;
+  $('status').textContent=S.winner!==null
+    ? 'Победила команда '+(S.winner?'B (синие + зелёные)':'A (красные + жёлтые)')+' 🎉'
+    : 'Вы — '+(me?'синие и зелёные':'красные и жёлтые')+'. Ход: '+NAMES[col]+(mine?' — ваш ход!':' — ждём соперника');
+}
+draw();
+</script>
+</body>
+</html>
