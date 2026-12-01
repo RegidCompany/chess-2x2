@@ -6,10 +6,23 @@ import { app } from '../store.js';
 import { pieceSVG } from './pieces.js';
 import { sfx, buzz } from './audio.js';
 import { burst, ring, floatText, shake, toast, calm } from './effects.js';
+import { damp, moveFrame, sampleCount } from './motion.js';
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-const done = (anim, ms) => Promise.race([anim.finished.catch(() => {}), sleep(ms + 120)]);
-const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+// запас по таймеру нужен только для фоновой вкладки, где анимации стоят
+const done = (anim, ms) => Promise.race([anim.finished.catch(() => {}), sleep(ms + 700)]);
+
+/** Ждёт, пока сама анимация дойдёт до отметки ms: эффекты не расходятся с движением. */
+function reach(anim, ms) {
+  return new Promise((resolve) => {
+    const fallback = setTimeout(resolve, ms + 700);
+    const tick = () => {
+      const over = anim.playState === 'finished' || anim.playState === 'idle' || (anim.currentTime ?? 0) >= ms;
+      if (over) { clearTimeout(fallback); resolve(); } else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
 
 export function createBoardView(root, { flip, onIdle }) {
   root.innerHTML = '<div class="frame"><i></i><i></i></div><div class="cells"></div><svg class="arrows" viewBox="0 0 14 14"></svg>' +
@@ -29,6 +42,7 @@ export function createBoardView(root, { flip, onIdle }) {
   let epoch = 0;
   let busyUntil = 0;
   let dropped = null;        // фигура, которую отпустили мышью рядом с целью
+  let held = null;           // фигура, которую сейчас перетаскивают
 
   for (let vr = 0; vr < N; vr++) for (let vc = 0; vc < N; vc++) {
     const [r, c] = view(vr, vc);
@@ -157,33 +171,30 @@ export function createBoardView(root, { flip, onIdle }) {
     rec.el.classList.add('moving');
     if (!drop) sfx.lift();
 
-    // путь: поднять фигуру, перенести по дуге, мягко поставить
-    const reach = ev.blocked ? Math.max(0, 1 - 0.75 / dist) : 1;
-    const start = drop ? [drop.x, drop.y] : [c1, r1];
-    const end = [c1 + (c2 - c1) * reach, r1 + (r2 - r1) * reach];
-    const lift = drop || calm() ? 0 : knight ? 110 : 22 + dist * 4;
-    const rise = drop || calm() ? 0 : 14;
-    const A = drop ? 0 : 0.16, B = ev.blocked ? 0.68 : 0.9;
-    const path = [], body = [], shade = [];
-    const frame = (offset, x, y, h, sx = 1, sy = sx) => {
-      path.push({ offset, transform: `translate(${x * 100}%, ${y * 100}%)` });
-      body.push({ offset, transform: `translateY(${-h}%) scale(${sx}, ${sy})` });
-      shade.push({ offset, transform: `scale(${1 - Math.min(0.55, h / 200)})`, opacity: 1 - Math.min(0.6, h / 180) });
+    // путь: поднять фигуру, перенести по дуге, мягко поставить (в ev.blocked — отскочить)
+    const reachPart = ev.blocked ? Math.max(0, 1 - 0.75 / dist) : 1;
+    const motion = {
+      from: drop ? [drop.x, drop.y] : [c1, r1],
+      to: [c1 + (c2 - c1) * reachPart, r1 + (r2 - r1) * reachPart],
+      lift: drop || calm() ? 0 : knight ? 110 : 22 + dist * 4,
+      rise: calm() ? 0 : 14,
+      dist, knight, blocked: ev.blocked, dropped: !!drop,
     };
-    frame(0, ...start, drop ? rise : 0);
-    if (A) frame(A, ...start, rise, 1.14);
-    for (let i = 1; i <= 24; i++) {
-      const u = i / 24, t = ease(u), h = rise * (1 - u) + lift * Math.sin(Math.PI * u);
-      frame(A + (B - A) * u, start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t, h,
-        1 + 0.14 * (1 - u) + (knight ? 0.22 : 0.08) * Math.sin(Math.PI * u));
+    // пиксели вместо процентов: так браузер считает движение на видеокарте
+    const cell = piecesEl.offsetWidth / N;
+    const shift = cell
+      ? (x, y) => `translate3d(${x * cell}px, ${y * cell}px, 0)`
+      : (x, y) => `translate(${x * 100}%, ${y * 100}%)`;
+    const path = [], body = [], shade = [];
+    const total = sampleCount(duration);
+    for (let i = 0; i <= total; i++) {
+      const offset = i / total;
+      const f = moveFrame(offset, motion);
+      path.push({ offset, transform: shift(f.x, f.y) });
+      body.push({ offset, transform: `translate3d(0, ${-f.h}%, 0) scale(${f.sx}, ${f.sy})` });
+      shade.push({ offset, transform: `scale(${1 - Math.min(0.55, Math.max(0, f.h) / 200)})`, opacity: 1 - Math.min(0.6, Math.max(0, f.h) / 180) });
     }
-    if (ev.blocked) {
-      frame(0.74, ...end, 0, 0.86);
-      frame(0.9, c1, r1, 18, 1.08);
-      frame(1, c1, r1, 0);
-    } else {
-      frame(0.945, ...end, -4, 1.16, 0.84);
-      frame(1, ...end, 0);
+    if (!ev.blocked) {
       rec.r = ev.to[0];
       rec.c = ev.to[1];
     }
@@ -193,7 +204,7 @@ export function createBoardView(root, { flip, onIdle }) {
     rec.body.animate(body, timing);
     rec.shadow.animate(shade, timing);
 
-    await sleep(duration * (ev.blocked ? 0.7 : 0.86));
+    await reach(main, duration * (ev.blocked ? 0.66 : 0.88));
     if (my !== epoch) return;
     impact(ev, r2, c2, k);
     await done(main, duration * 0.3);
@@ -256,7 +267,7 @@ export function createBoardView(root, { flip, onIdle }) {
       { transform: `translate(${spin * 55}%, -90%) rotate(${spin * 200}deg) scale(1.2)`, opacity: 0.9, offset: 0.45 },
       { transform: `translate(${spin * 100}%, 20%) rotate(${spin * 420}deg) scale(.1)`, opacity: 0 },
     ], { duration: 520 * k, easing: 'ease-out', fill: 'forwards' });
-    setTimeout(() => victim.el.remove(), 540 * k);
+    done(victim.body.getAnimations().at(-1), 520 * k).then(() => victim.el.remove());
   }
 
   function applyBonusEffect(ev, rec, r, c) {
@@ -293,7 +304,32 @@ export function createBoardView(root, { flip, onIdle }) {
     onIdle();
   }
 
+  /** Кадр перетаскивания: фигура плавно догоняет палец и слегка наклоняется. */
+  function follow(time) {
+    const h = held;
+    if (!h) return;
+    if (!h.rec.el.isConnected) { held = null; return; }
+    const dt = Math.min(64, Math.max(0, time - h.time)); // после подвисания без рывка
+    h.time = time;
+    h.x = damp(h.x, h.tx, dt, 38);
+    h.y = damp(h.y, h.ty, dt, 38);
+    h.rec.el.style.transform = `translate(${h.x * 100}%, ${h.y * 100}%)`;
+    h.rec.body.style.rotate = calm() ? '' : `${Math.max(-18, Math.min(18, (h.tx - h.x) * 16))}deg`;
+    h.frame = requestAnimationFrame(follow);
+  }
+
+  function release() {
+    const h = held;
+    if (!h) return null;
+    held = null;
+    cancelAnimationFrame(h.frame);
+    h.rec.el.classList.remove('dragging');
+    h.rec.body.style.rotate = '';
+    return h;
+  }
+
   function reset() {
+    release();
     epoch += 1;
     running = false;
     queue = [];
@@ -334,6 +370,7 @@ export function createBoardView(root, { flip, onIdle }) {
         queue = [];
         busyUntil = 0;
         dropped = null;
+        release();
         for (const rec of pieces.values()) {
           rec.el.classList.remove('moving');
           rec.el.getAnimations().forEach((a) => a.cancel());
@@ -348,6 +385,7 @@ export function createBoardView(root, { flip, onIdle }) {
     highlight({ sel, targets, danger }) {
       for (const [key, d] of cells) {
         const t = targets.find((x) => `${x.r},${x.c}` === key);
+        if (t && sel) d.style.setProperty('--wave', `${Math.max(Math.abs(t.r - sel[0]), Math.abs(t.c - sel[1])) * 22}ms`);
         d.classList.toggle('sel', !!sel && sel.join() === key);
         d.classList.toggle('move', !!t && !t.capture);
         d.classList.toggle('capture', !!t && t.capture);
@@ -393,25 +431,27 @@ export function createBoardView(root, { flip, onIdle }) {
     },
 
     drag(sq, px, py) {
-      const rec = [...pieces.values()].find((x) => x.r === sq[0] && x.c === sq[1]);
-      if (!rec) return;
-      const box = piecesEl.getBoundingClientRect(), cell = box.width / N;
-      const x = (px - box.left) / cell - 0.5, y = (py - box.top) / cell - 0.5;
-      rec.el.classList.add('dragging');
-      rec.el.style.transform = `translate(${x * 100}%, ${y * 100}%)`;
+      if (!held) {
+        const found = [...pieces].find(([, x]) => x.r === sq[0] && x.c === sq[1]);
+        if (!found) return;
+        const [id, rec] = found;
+        const [vr, vc] = view(rec.r, rec.c);
+        const box = piecesEl.getBoundingClientRect(); // меряем один раз за перетаскивание
+        rec.el.classList.add('dragging');
+        held = { id, rec, box, x: vc, y: vr, tx: vc, ty: vr, time: performance.now(), frame: 0 };
+        held.frame = requestAnimationFrame(follow);
+      }
+      const cell = held.box.width / N;
+      held.tx = (px - held.box.left) / cell - 0.5;
+      held.ty = (py - held.box.top) / cell - 0.5;
     },
 
-    /** keep = true: ход принят, анимация начнётся из точки, где отпустили. */
-    endDrag(sq, px, py, keep) {
-      for (const [id, rec] of pieces) {
-        if (!rec.el.classList.contains('dragging')) continue;
-        if (keep) {
-          const box = piecesEl.getBoundingClientRect(), cell = box.width / N;
-          dropped = { id, x: (px - box.left) / cell - 0.5, y: (py - box.top) / cell - 0.5 };
-        }
-        rec.el.classList.remove('dragging');
-        if (!keep) rec.el.style.transform = pos(rec.r, rec.c);
-      }
+    /** keep = true: ход принят, анимация начнётся оттуда, где фигура сейчас видна. */
+    endDrag(keep) {
+      const h = release();
+      if (!h) return;
+      if (keep) dropped = { id: h.id, x: h.x, y: h.y };
+      else h.rec.el.style.transform = pos(h.rec.r, h.rec.c);
     },
   };
 }

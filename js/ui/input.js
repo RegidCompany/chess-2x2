@@ -85,7 +85,7 @@ export function bindInput(root) {
     const over = app.view.cellAt(e.clientX, e.clientY);
     if (drag) {
       const ok = isMyTurn() && same(app.sel, sq) && isTarget(over);
-      app.view.endDrag(sq, e.clientX, e.clientY, ok);
+      app.view.endDrag(ok);
       if (ok) { makeMove(over); return; }
     } else if (again) clearSelection();
     shareSelection();
@@ -93,7 +93,7 @@ export function bindInput(root) {
   });
 
   root.addEventListener('pointercancel', () => {
-    if (press) app.view.endDrag(press.sq, 0, 0, false);
+    app.view.endDrag(false);
     press = null;
   });
 }

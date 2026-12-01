@@ -10,5 +10,5 @@
 .emote small{font-size:.75rem;background:rgba(0,0,0,.7);padding:2px 8px;border-radius:10px}
 .confetti{position:fixed;top:0;width:8px;height:13px;border-radius:2px;pointer-events:none;z-index:25}
 @media(prefers-reduced-motion:reduce){
-  .card.act,.cell::before,.cell::after,.bonus span,.bonus::before,.piece .body,.clk.low,.dots b{animation:none!important}
+  .card.act::after,button.glow::after,#main,.cell::before,.cell::after,.bonus span,.bonus::before,.piece .body,.clk.low,.dots b{animation:none!important}
 }

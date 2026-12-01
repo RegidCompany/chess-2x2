@@ -11,7 +11,7 @@ function spawn(layer, className, keyframes, timing, setup) {
   const anim = el.animate(keyframes, { fill: 'forwards', ...timing });
   const remove = () => el.remove();
   anim.onfinish = remove;
-  setTimeout(remove, timing.duration + (timing.delay || 0) + 200); // на случай фоновой вкладки
+  setTimeout(remove, timing.duration + (timing.delay || 0) + 1000); // на случай фоновой вкладки
   return el;
 }
 

@@ -21,12 +21,12 @@
 /* ::before — заливка, ::after — точки ходов */
 .cell::before{inset:0;transition:background-color .3s,box-shadow .2s}
 .cell.last::before{background:rgba(255,226,60,.42)}
-.cell.danger::before{box-shadow:inset 0 0 0 2px #ff2d2d,inset 0 0 10px 2px rgba(255,45,45,.7);animation:beat 1.1s ease-in-out infinite}
+.cell.danger::before{box-shadow:inset 0 0 0 2px #ff2d2d,inset 0 0 10px 2px rgba(255,45,45,.7)}
 .cell.mate::before{box-shadow:inset 0 0 0 3px #7ef0ff}
 .cell.mate-over::before{background:rgba(126,240,255,.45)}
 .cell.sel::before{background:rgba(91,124,250,.55);box-shadow:inset 0 0 0 3px #fff}
-.cell.move::after{left:35%;top:35%;width:30%;height:30%;border-radius:50%;background:rgba(20,20,20,.38);animation:pop .25s cubic-bezier(.2,.9,.3,1.6)}
-.cell.capture::after{inset:5%;border-radius:50%;border:3px solid rgba(220,30,30,.9);animation:pop .25s cubic-bezier(.2,.9,.3,1.6),spin 3s linear infinite;border-style:dashed}
+.cell.move::after{left:35%;top:35%;width:30%;height:30%;border-radius:50%;background:rgba(20,20,20,.38);animation:pop .25s var(--wave,0ms) backwards cubic-bezier(.2,.9,.3,1.6)}
+.cell.capture::after{inset:5%;border-radius:50%;border:3px solid rgba(220,30,30,.9);animation:pop .25s var(--wave,0ms) backwards cubic-bezier(.2,.9,.3,1.6),spin 3s linear infinite;border-style:dashed}
 .cell.move.risk::after{background:#ff7a00;box-shadow:0 0 6px #ff7a00}
 .cell.capture.risk::after{border-color:#ff7a00}
 @keyframes pop{from{transform:scale(0);opacity:0}}
@@ -39,8 +39,12 @@
 .piece,.bonus{position:absolute;left:0;top:0;width:calc(100%/14);height:calc(100%/14)}
 .piece{transition:transform .35s cubic-bezier(.2,.8,.2,1)}
 .piece.moving,.piece.dragging{transition:none;z-index:5}
-.piece .body{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;transform-origin:50% 85%;transition:translate .18s,scale .18s}
-.piece svg{width:88%;height:88%;stroke:#16181f;stroke-width:.9;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.45))}
+.piece .body{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;transform-origin:50% 85%;transition:translate .22s cubic-bezier(.2,.8,.2,1),scale .22s cubic-bezier(.2,.8,.2,1),rotate .22s}
+.piece.dragging .body{transition:translate .22s cubic-bezier(.2,.8,.2,1),scale .22s cubic-bezier(.2,.8,.2,1)}
+.piece svg{width:88%;height:88%;stroke:#16181f;stroke-width:.9;stroke-linejoin:round}
+/* движущуюся фигуру выносим в отдельный слой, чтобы не перерисовывать доску */
+.piece.moving,.piece.moving .body,.piece.dragging,.piece.dragging .body{will-change:transform}
+.arrows{will-change:transform}
 .piece svg[data-t=P]{width:76%;height:76%}
 .piece .shadow{position:absolute;left:18%;right:18%;bottom:5%;height:17%;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.45),transparent)}
 .piece.picked{z-index:4}
@@ -50,7 +54,7 @@
 .piece.dragging .body{translate:0 -35%;scale:1.5;animation:none}
 .piece.shielded .body::after{content:"";position:absolute;inset:2%;border-radius:50%;border:2px solid #8fe6ff;background:radial-gradient(circle,transparent 45%,rgba(143,230,255,.45));box-shadow:0 0 8px #8fe6ff;animation:beat 1.6s ease-in-out infinite}
 .piece.frozen svg{filter:saturate(.25) brightness(1.35) drop-shadow(0 0 4px #bfefff)}
-.piece.ghost{opacity:.5;z-index:6;transition:transform .25s ease-out}
+.piece.ghost{opacity:.5;z-index:6;transition:transform .32s cubic-bezier(.2,.8,.2,1)}
 
 .bonus span{position:relative;z-index:1;display:flex;width:100%;height:100%;align-items:center;justify-content:center;font-size:calc(var(--bs)/24);line-height:1;animation:bob 1.4s ease-in-out infinite}
 .bonus::before{content:"";position:absolute;inset:4%;border-radius:50%;background:rgba(42,30,92,.82);border:2px solid #ffe27a;box-shadow:0 0 10px 2px rgba(255,214,70,.85);animation:beat 1.4s ease-in-out infinite}

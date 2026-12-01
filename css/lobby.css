@@ -20,7 +20,8 @@
 .opts label{flex:1}
 .opts select{margin-top:4px}
 button.big{min-height:52px;font-size:1.1rem;font-weight:700}
-button.glow:not(:disabled){animation:glow 1.3s ease-in-out infinite;background:#2fae66}
+button.glow:not(:disabled){position:relative;background:#2fae66}
+button.glow:not(:disabled)::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 20px rgba(61,220,132,.9);animation:glow 1.3s ease-in-out infinite;will-change:opacity;pointer-events:none}
 #lHint{text-align:center;min-height:2.6em;line-height:1.35}
 #lNet{text-align:center;color:var(--mut)}
 .or{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:.85rem;margin:14px 0 8px}
@@ -40,3 +41,10 @@ button.glow:not(:disabled){animation:glow 1.3s ease-in-out infinite;background:#
   .slot{padding:5px 10px}
   button.big{min-height:44px}
 }
+
+/* мягкая смена экранов (старые браузеры просто переключат их сразу) */
+#main:not([hidden]){animation:appear .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes appear{from{opacity:0;transform:translateY(10px)}}
+#veil,#res{transition:opacity .28s,display .28s allow-discrete}
+#veil[hidden],#res[hidden]{opacity:0;pointer-events:none}
+@starting-style{#veil,#res{opacity:0}}
