@@ -53,6 +53,8 @@ dialog small{display:block;margin-top:12px;color:var(--mut);line-height:1.4}
 .pl{display:flex;align-items:center;gap:10px;background:var(--card2);border-radius:10px;padding:8px 10px;margin-bottom:6px}
 .bd{font-size:.75rem;padding:3px 8px;border-radius:20px;background:#3a4258;color:var(--mut);white-space:nowrap}
 .bd.ok{background:rgba(61,220,132,.18);color:#3ddc84}
+.code{margin:4px 0 10px;color:var(--mut)}.code b,.cd{font:700 1.4rem ui-monospace,Consolas,monospace;letter-spacing:.15em;color:var(--tx);margin-left:4px}
+#sCode{text-transform:uppercase;letter-spacing:.15em}
 .lr{display:flex;gap:6px}.lr input{flex:1;min-width:0}
 @media(max-width:420px){.card{padding:6px 9px}.nm{font-size:.92rem}.clk{font-size:1.05rem;padding:3px 7px}button{padding:8px 11px}}
 @media(orientation:landscape) and (max-height:560px){
@@ -74,8 +76,17 @@ dialog small{display:block;margin-top:12px;color:var(--mut);line-height:1.4}
   </div>
 </div>
 
+<dialog id="start">
+  <h3>Шахматы 2×2</h3>
+  <p style="color:var(--mut);margin:0 0 12px">Вы с другом против двух ботов</p>
+  <button id="sHost" style="width:100%">Создать игру</button>
+  <label for="sCode">Или войти по коду друга</label>
+  <div class="lr"><input id="sCode" maxlength="8" placeholder="КОД" autocapitalize="characters" autocomplete="off"><button id="sJoin">Войти</button></div>
+</dialog>
+
 <dialog id="menu">
   <h3>Меню</h3>
+  <div class="code">Код игры <b id="codeTxt"></b></div>
   <div id="plist"></div>
   <div id="linkBox"><label for="lnk">Ссылка для друга</label><div class="lr"><input id="lnk" readonly><button id="bCopy">Копировать</button></div></div>
   <label for="nm">Ваше имя</label>
@@ -90,7 +101,7 @@ dialog small{display:block;margin-top:12px;color:var(--mut);line-height:1.4}
   <small>Вы с другом в одной команде против двух ботов. <b>Хост</b> играет красными (снизу), <b>друг</b> жёлтыми (сверху, доска у него повёрнута), боты играют синими и зелёными. Ходы по кругу: красные, синие, жёлтые, зелёные.<br>Вы выигрываете, если съедите любого короля ботов. Если съеден король кого-то из вас или вышло время, побеждают боты. Шаха и рокировки нет. Пешка становится ферзём на 11-й линии.</small>
 </dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 const N=14, ORDER='RNBQKBNR';
 const DIR={R:[-1,0],Y:[1,0],B:[0,1],G:[0,-1]};
@@ -199,15 +210,20 @@ const PIECE={
   Q:'<path d="M5 9l3.2 6L12 6l3.8 9L19 9l-1.2 9H6.2zM6 20.5V19h12v1.5z"/><circle cx="5" cy="8" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="19" cy="8" r="1.6"/>',
   K:'<path d="M11 3h2v2h2v2h-2v2.2c3.5.8 5.5 3.5 5.5 6.3v3h-13v-3c0-2.8 2-5.5 5.5-6.3V7H9V5h2z"/>'
 };
-const VER='v5';let warn='';
+const VER='v6';let warn='';
 $('ver').textContent=VER;
-const CFG={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
-const join=new URLSearchParams(location.search).get('join');
+const jn=(new URLSearchParams(location.search).get('join')||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const join=/^[A-Z0-9]{4,8}$/.test(jn)?jn:'';
+const mode=join?'guest':(sessionStorage.getItem('c2x2.mode')==='host'?'host':'');
 const me=join?1:0;
-let S=init(), conn=null, peer=null, link='', sel=null, targets=[], recvAt=Date.now(), seen=0, joined=false, lastOn=null;
+const ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+let code=me?join:(localStorage.getItem('c2x2.code')||'');
+if(!me&&!code){code=Array.from({length:5},()=>ALPHA[Math.random()*ALPHA.length|0]).join('');localStorage.setItem('c2x2.code',code)}
+const link=location.origin+location.pathname+'?join='+code;
+let S=init(), sel=null, targets=[], recvAt=Date.now(), seen=0, joined=false, lastOn=null, gseq=0, seqOut=0;
 let myName=(localStorage.getItem('c2x2.name')||'').slice(0,16)||(me?'Игрок 2':'Игрок 1');
 const now=()=>Date.now();
-function isOnline(){const on=!!(conn&&conn.open&&now()-seen<12000);if(on)joined=true;return on}
+function isOnline(){const on=!!(net.up()&&now()-seen<12000);if(on)joined=true;return on}
 
 // ---------- время ----------
 function left(team){
@@ -231,8 +247,37 @@ function tick(){
 }
 setInterval(tick,250);
 
+// ---------- связь: публичные MQTT-ретрансляторы (без прямых соединений) ----------
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io/mqtt'];
+const net={cl:[],ids:new Set(),
+  up(){return this.cl.some(c=>c.up)},
+  count(){return this.cl.filter(c=>c.up).length},
+  send(m){
+    m.id=Math.random().toString(36).slice(2,10);
+    const s=JSON.stringify(m),tp='c2x2/'+code+(me?'/g':'/h');
+    this.cl.forEach(c=>{if(c.up)try{c.publish(tp,s,{qos:1})}catch(e){}});
+  },
+  start(onMsg){
+    if(typeof mqtt==='undefined'){$('msg').textContent='Не загрузилась библиотека связи. Обновите страницу.';return}
+    const tp='c2x2/'+code+(me?'/h':'/g');
+    this.cl=BROKERS.map(url=>{
+      const c=mqtt.connect(url,{clientId:'c2x2_'+Math.random().toString(16).slice(2,10),reconnectPeriod:2000,connectTimeout:10000,keepalive:20});
+      c.up=false;
+      c.on('connect',()=>c.subscribe(tp,{qos:1},()=>{c.up=true;if(me)heartbeat();draw()}));
+      c.on('close',()=>{c.up=false});
+      c.on('error',()=>{});
+      c.on('message',(_,buf)=>{
+        let m;try{m=JSON.parse(buf.toString())}catch(e){return}
+        if(!m||!m.id||this.ids.has(m.id))return;
+        this.ids.add(m.id);if(this.ids.size>400)this.ids.delete(this.ids.values().next().value);
+        onMsg(m);
+      });
+      return c;
+    });
+  }};
+
 // ---------- хост ----------
-function sendState(){if(conn&&conn.open)conn.send({t:'s',S,el:now()-recvAt,ver:VER})}
+function sendState(){if(net.up()){seqOut=Math.max(seqOut+1,now());net.send({t:'s',S,el:now()-recvAt,ver:VER,seq:seqOut})}}
 function commit(){
   recvAt=now();
   try{localStorage.setItem('c2x2.S5',JSON.stringify(S))}catch(e){}
@@ -250,7 +295,11 @@ function botStep(){
     if(mv&&apply(S,mv[0],mv[1]))commit();
   },700+Math.random()*600);
 }
-setInterval(()=>{if(me===0)sendState();else if(conn&&conn.open)conn.send({t:'p'})},4000);
+function heartbeat(){
+  if(me===0){if(isOnline())sendState()}
+  else net.send({t:'name',v:myName,ver:VER});
+}
+setInterval(heartbeat,4000);
 function hostMove(from,to){
   if(S.phase!=='play'||S.winner!==null)return;
   const t=TEAM[TURN[S.turn]],spent=now()-recvAt;
@@ -267,57 +316,38 @@ function newGame(){
 function resign(){
   if(S.phase!=='play'||S.winner!==null)return;
   if(me===0){S.winner=1;S.reason='resign';commit()}
-  else if(conn&&conn.open)conn.send({t:'resign'});
+  else net.send({t:'resign'});
 }
 function onGuest(m){
-  seen=now();
+  const was=isOnline();seen=now();
   if(m.t==='move'&&OWNER[TURN[S.turn]]===1)hostMove(m.from,m.to);
-  else if(m.t==='name'){warn=m.ver===VER?'':'Внимание: у друга другая версия страницы, пусть нажмёт Ctrl+F5';S.names[1]=String(m.v).slice(0,16)||'Игрок 2';commit()}
+  else if(m.t==='name'){
+    const nm=String(m.v).slice(0,16)||'Игрок 2',w=m.ver===VER?'':'Внимание: у друга другая версия страницы, пусть нажмёт Ctrl+F5';
+    if(!was||nm!==S.names[1]||w!==warn){warn=w;S.names[1]=nm;commit()}
+  }
   else if(m.t==='resign'&&S.phase==='play'&&S.winner===null){S.winner=1;S.reason='resign';commit()}
 }
-function startHost(){
-  let id=localStorage.getItem('c2x2.room');
-  if(!id){id='c2x2-'+Math.random().toString(36).slice(2,8);localStorage.setItem('c2x2.room',id)}
-  try{peer&&peer.destroy()}catch(e){}
-  peer=new Peer(id,CFG);
-  peer.on('open',()=>{link=location.origin+location.pathname+'?join='+id;draw()});
-  peer.on('disconnected',()=>peer.reconnect());
-  peer.on('error',e=>{
-    if(e.type==='unavailable-id')setTimeout(startHost,3000);
-    else $('msg').textContent='Ошибка сети: '+e.type;
-  });
-  peer.on('connection',c=>{
-    conn=c;
-    c.on('open',()=>{seen=now();sendState();draw()});
-    c.on('data',onGuest);
-    c.on('close',draw);
-  });
-}
 // ---------- гость ----------
-function connect(){
-  if(conn&&conn.open)return;
-  conn=peer.connect(join,{reliable:true,serialization:'json'});
-  conn.on('open',()=>{seen=now();conn.send({t:'name',v:myName,ver:VER});draw()});
-  conn.on('data',d=>{
-    seen=now();
-    if(d.t==='s'){
-      const ch=S.turn!==d.S.turn||S.phase!==d.S.phase;
-      S=d.S;recvAt=now()-(d.el||0);
-      warn=d.ver===VER?'':'Внимание: версия страницы устарела, нажмите Ctrl+F5';
-      if(ch){sel=null;targets=[]}
-      draw();
-    }
-  });
-  conn.on('close',()=>{draw();setTimeout(connect,2000)});
+function onHost(m){
+  seen=now();
+  if(m.t!=='s'||!(m.seq>gseq))return;
+  gseq=m.seq;
+  const ch=S.turn!==m.S.turn||S.phase!==m.S.phase;
+  S=m.S;recvAt=now()-(m.el||0);
+  warn=m.ver===VER?'':'Внимание: версия страницы устарела, нажмите Ctrl+F5';
+  if(ch){sel=null;targets=[]}
+  draw();
 }
-function startGuest(){
-  peer=new Peer(undefined,CFG);
-  peer.on('open',connect);
-  peer.on('disconnected',()=>peer.reconnect());
-  peer.on('error',e=>{
-    if(e.type==='peer-unavailable'){$('msg').textContent='Хост не в сети, пробуем снова…';setTimeout(connect,3000)}
-    else $('msg').textContent='Ошибка сети: '+e.type;
-  });
+function showStart(){
+  const d=$('start');
+  d.addEventListener('cancel',e=>e.preventDefault());
+  $('sHost').onclick=()=>{sessionStorage.setItem('c2x2.mode','host');location.href=location.pathname};
+  $('sJoin').onclick=()=>{
+    const v=$('sCode').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(v.length<4){$('sCode').focus();return}
+    location.href=location.pathname+'?join='+v;
+  };
+  d.showModal();
 }
 
 // ---------- интерфейс ----------
@@ -325,14 +355,14 @@ function setName(v){
   myName=(v||'').trim().slice(0,16)||(me?'Игрок 2':'Игрок 1');
   localStorage.setItem('c2x2.name',myName);
   if(me===0){S.names[0]=myName;commit()}
-  else{S.names[1]=myName;if(conn&&conn.open)conn.send({t:'name',v:myName,ver:VER});draw()}
+  else{S.names[1]=myName;heartbeat();draw()}
 }
 function click(r,c){
   if(S.phase!=='play'||S.winner!==null||OWNER[TURN[S.turn]]!==me)return;
   if(sel&&targets.some(t=>t[0]===r&&t[1]===c)){
     const f=sel;sel=null;targets=[];
     if(me===0)hostMove(f,[r,c]);
-    else if(conn&&conn.open){conn.send({t:'move',from:f,to:[r,c]});draw()}
+    else{net.send({t:'move',from:f,to:[r,c]});draw()}
     return;
   }
   const p=S.b[r][c];
@@ -382,9 +412,8 @@ function draw(){
   const online=isOnline(), m=$('msg'), col=TURN[S.turn];
   $('mdot').className='dot'+(online?' on':'');
   if(S.phase==='lobby'){
-    m.innerHTML=me===0
-      ?(online?'Друг подключился. Вы красные, он жёлтые, против двух ботов':'Ждём друга. Отправьте ему ссылку')+'<br><button id="go"'+(online?'':' disabled')+'>Начать игру</button>'+(!online&&link?'<br><small>'+esc(link)+'</small>':'')
-      :(online?'Ждём, пока хост начнёт игру…':'Подключаемся к игре…');
+    if(me===0)m.innerHTML=(online?'Друг подключился. Вы красные, он жёлтые, против двух ботов':'Ждём друга. Код игры: <b class="cd">'+code+'</b><br><small>или ссылка: '+esc(link)+'</small>')+'<br><button id="go"'+(online?'':' disabled')+'>Начать игру</button>';
+    else m.innerHTML=!net.up()?'Нет связи с серверами. Проверьте интернет или VPN…':!online?'Ищем игру с кодом <b class="cd">'+code+'</b>. Хост должен держать страницу открытой':'Ждём, пока хост начнёт игру…';
   }else if(S.winner!==null){
     const why={king:'съеден король',time:'вышло время',resign:'вы сдались'}[S.reason]||'';
     m.innerHTML=(S.winner===0?'<b>Победа!</b> '+esc(S.names[0])+' и '+esc(S.names[1])+' обыграли ботов':'<b>Победили боты</b>: '+why)+(me===0?'<br><button id="go">Новая партия</button>':'');
@@ -393,6 +422,7 @@ function draw(){
     m.innerHTML='Ход: <b class="'+col+'">'+NAMES[col]+'</b>, '+(o===me?'<b>ваш ход</b>':o===-1?'думает бот':'ходит '+esc(S.names[o]));
   }
   if(warn)m.innerHTML+='<br><small style="color:#ffb347">'+warn+'</small>';
+  m.innerHTML+='<br><small>Связь с серверами: '+net.count()+' из '+BROKERS.length+'</small>';
   if($('go'))$('go').onclick=newGame;
   if($('menu').open)renderPlayers();
   tick();
@@ -415,11 +445,13 @@ $('bCopy').onclick=()=>copyLink($('bCopy'));
 if(me===1){$('bShare').style.display='none';$('hostOnly').style.display='none';$('linkBox').style.display='none'}
 
 // ---------- старт ----------
-if(me===0){
+$('codeTxt').textContent=mode?code:'—';
+if(mode==='host'){
   try{const sv=JSON.parse(localStorage.getItem('c2x2.S5'));if(sv&&sv.b)S=sv}catch(e){}
   S.names[0]=myName;
-  startHost();
-}else startGuest();
+  net.start(onGuest);
+}else if(mode==='guest')net.start(onHost);
+else showStart();
 draw();
 </script>
 </body>
