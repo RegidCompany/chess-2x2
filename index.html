@@ -62,6 +62,32 @@ dialog small{display:block;margin-top:12px;color:var(--mut);line-height:1.4}
   #main{grid-template-columns:var(--bs) 1fr;grid-template-areas:"b t" "b m" "b me";grid-template-rows:auto 1fr auto;gap:8px 12px}
   #msg{align-self:center}
 }
+body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;min-height:calc(var(--vh)*100)}
+[hidden]{display:none!important}
+.p{transition:transform .15s}
+.sel .p{transform:scale(1.14) translateY(-7%)}
+.slide{animation:slide .3s cubic-bezier(.2,.8,.2,1);z-index:6!important}
+@keyframes slide{from{transform:translate(calc(var(--dx)*100%),calc(var(--dy)*100%))}to{transform:none}}
+.hit{animation:hit .6s ease-out}
+@keyframes hit{0%{box-shadow:inset 0 0 0 100px rgba(255,60,60,.75)}100%{box-shadow:inset 0 0 0 100px rgba(255,60,60,0)}}
+.mv::after{animation:pop .18s ease-out}
+@keyframes pop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+.card{transition:border-color .25s,box-shadow .25s}
+.card.act{animation:glow 1.6s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 22px rgba(91,124,250,.85)}}
+.dots{display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle}
+.dots b{width:5px;height:5px;border-radius:50%;background:var(--mut);animation:bn 1s infinite}
+.dots b:nth-child(2){animation-delay:.15s}.dots b:nth-child(3){animation-delay:.3s}
+@keyframes bn{0%,60%,100%{transform:none;opacity:.4}30%{transform:translateY(-4px);opacity:1}}
+#res{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);z-index:20;animation:fade .25s}
+.rb{background:var(--card);border-radius:18px;padding:22px;width:min(88vw,340px);text-align:center;animation:rise .35s cubic-bezier(.2,.9,.3,1.2)}
+.rt{font-size:1.8rem;font-weight:700;margin-bottom:6px}
+.rb .row{display:flex;gap:8px;justify-content:center;margin-top:16px}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{transform:translateY(30px) scale(.9);opacity:0}}
+dialog[open]{animation:rise .25s ease-out}
+.chk{display:flex!important;align-items:center;gap:8px;color:var(--tx)!important;font-size:.95rem!important}.chk input{width:auto}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -76,6 +102,8 @@ dialog small{display:block;margin-top:12px;color:var(--mut);line-height:1.4}
   </div>
 </div>
 
+<div id="res" hidden><div class="rb"><div class="rt" id="rT"></div><div id="rS"></div><div class="row"><button id="rGo">Новая партия</button><button class="g" id="rX">Закрыть</button></div></div></div>
+
 <dialog id="start">
   <h3>Шахматы 2×2</h3>
   <p style="color:var(--mut);margin:0 0 12px">Вы с другом против двух ботов</p>
@@ -89,13 +117,14 @@ dialog small{display:block;margin-top:12px;color:var(--mut);line-height:1.4}
   <div class="code">Код игры <b id="codeTxt"></b></div>
   <div id="plist"></div>
   <div id="linkBox"><label for="lnk">Ссылка для друга</label><div class="lr"><input id="lnk" readonly><button id="bCopy">Копировать</button></div></div>
+  <label class="chk"><input type="checkbox" id="snd"> Звук и вибрация</label>
   <label for="nm">Ваше имя</label>
   <input id="nm" maxlength="16" placeholder="Как вас зовут?">
   <div id="hostOnly">
     <label for="lim">Время вашей команды (для новой партии)</label>
-    <select id="lim"><option value="0">Без лимита</option><option value="180">3 мин</option><option value="300">5 мин</option><option value="600">10 мин</option><option value="900">15 мин</option><option value="1800">30 мин</option></select>
+    <select id="lim"><option value="0">Без лимита</option><option value="180">3 мин</option><option value="300">5 мин</option><option value="600" selected>10 мин</option><option value="900">15 мин</option><option value="1800">30 мин</option></select>
     <label for="lvl">Сложность ботов (для новой партии)</label>
-    <select id="lvl"><option value="0">Лёгкая</option><option value="1">Нормальная</option></select>
+    <select id="lvl"><option value="0">Лёгкая</option><option value="1" selected>Нормальная</option></select>
   </div>
   <div class="row"><button id="bSave">Сохранить</button><button class="g" id="bRes">Сдаться</button><button class="g" id="bClose">Закрыть</button></div>
   <small>Вы с другом в одной команде против двух ботов. <b>Хост</b> играет красными (снизу), <b>друг</b> жёлтыми (сверху, доска у него повёрнута), боты играют синими и зелёными. Ходы по кругу: красные, синие, жёлтые, зелёные.<br>Вы выигрываете, если съедите любого короля ботов. Если съеден король кого-то из вас или вышло время, побеждают боты. Шаха и рокировки нет. Пешка становится ферзём на 11-й линии.</small>
@@ -117,7 +146,7 @@ function init(){
     b[a][0]={c:'B',t:p};  b[a][1]={c:'B',t:'P'};
     b[z][13]={c:'G',t:p}; b[z][12]={c:'G',t:'P'};
   }
-  return {b,turn:0,winner:null,reason:'',phase:'lobby',names:['Игрок 1','Игрок 2'],limit:600,clock:[600000,600000],last:null,level:1};
+  return {b,turn:0,winner:null,reason:'',phase:'lobby',names:['Игрок 1','Игрок 2'],limit:600,clock:[600000,600000],last:null,level:1,n:0,cap:false};
 }
 function moves(b,r,c){
   const p=b[r][c],o=[];
@@ -160,7 +189,7 @@ function apply(s,[r1,c1],[r2,c2]){
   if(!p||p.c!==TURN[s.turn])return false;
   if(!moves(s.b,r1,c1).some(m=>m[0]===r2&&m[1]===c2))return false;
   const q=s.b[r2][c2];
-  s.b[r2][c2]=p; s.b[r1][c1]=null; s.last=[[r1,c1],[r2,c2]];
+  s.b[r2][c2]=p; s.b[r1][c1]=null; s.last=[[r1,c1],[r2,c2]];s.n=(s.n||0)+1;s.cap=!!q;
   if(p.t==='P'&&((p.c==='R'&&r2===3)||(p.c==='Y'&&r2===10)||(p.c==='B'&&c2===10)||(p.c==='G'&&c2===3)))p.t='Q';
   if(q&&q.t==='K'){s.winner=TEAM[p.c];s.reason='king'}
   s.turn=(s.turn+1)%4;
@@ -200,6 +229,8 @@ function botPick(s,col){
 
 
 const $=id=>document.getElementById(id);
+const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const SS={get:k=>{try{return sessionStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{sessionStorage.setItem(k,v)}catch(e){}}};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sw=c=>'<span class="'+c+' sw"></span>';
 const PIECE={
@@ -210,19 +241,37 @@ const PIECE={
   Q:'<path d="M5 9l3.2 6L12 6l3.8 9L19 9l-1.2 9H6.2zM6 20.5V19h12v1.5z"/><circle cx="5" cy="8" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="19" cy="8" r="1.6"/>',
   K:'<path d="M11 3h2v2h2v2h-2v2.2c3.5.8 5.5 3.5 5.5 6.3v3h-13v-3c0-2.8 2-5.5 5.5-6.3V7H9V5h2z"/>'
 };
-const VER='v6';let warn='';
+const VER='v7';let warn='';
 $('ver').textContent=VER;
 const jn=(new URLSearchParams(location.search).get('join')||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const join=/^[A-Z0-9]{4,8}$/.test(jn)?jn:'';
-const mode=join?'guest':(sessionStorage.getItem('c2x2.mode')==='host'?'host':'');
+const mode=join?'guest':(SS.get('c2x2.mode')==='host'?'host':'');
 const me=join?1:0;
 const ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-let code=me?join:(localStorage.getItem('c2x2.code')||'');
-if(!me&&!code){code=Array.from({length:5},()=>ALPHA[Math.random()*ALPHA.length|0]).join('');localStorage.setItem('c2x2.code',code)}
+let code=me?join:(LS.get('c2x2.code')||'');
+if(!me&&!code){code=Array.from({length:5},()=>ALPHA[Math.random()*ALPHA.length|0]).join('');LS.set('c2x2.code',code)}
 const link=location.origin+location.pathname+'?join='+code;
+let animN=0, wasMy=false, started=false, resClosed=false, pend=null, snd=LS.get('c2x2.snd')!=='0', AC=null, wl=null;
 let S=init(), sel=null, targets=[], recvAt=Date.now(), seen=0, joined=false, lastOn=null, gseq=0, seqOut=0;
-let myName=(localStorage.getItem('c2x2.name')||'').slice(0,16)||(me?'Игрок 2':'Игрок 1');
+let myName=(LS.get('c2x2.name')||'').slice(0,16)||(me?'Игрок 2':'Игрок 1');
 const now=()=>Date.now();
+function beep(f,d,v){
+  if(!snd)return;
+  try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();
+    o.type='triangle';o.frequency.value=f;g.gain.value=v||.08;o.connect(g);g.connect(AC.destination);o.start();
+    g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.stop(AC.currentTime+d)}catch(e){}
+}
+function buzz(ms){if(snd)try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}}
+async function keepAwake(){
+  try{if(navigator.wakeLock&&document.visibilityState==='visible'&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(e){}
+}
+function revive(){ // после сворачивания/потери сети: будим связь и сразу запрашиваем состояние
+  keepAwake();
+  net.cl.forEach(c=>{if(!c.up&&c.reconnect)try{c.reconnect()}catch(e){}});
+  heartbeat();
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')revive()});
+addEventListener('online',revive);
 function isOnline(){const on=!!(net.up()&&now()-seen<12000);if(on)joined=true;return on}
 
 // ---------- время ----------
@@ -270,7 +319,7 @@ const net={cl:[],ids:new Set(),
         let m;try{m=JSON.parse(buf.toString())}catch(e){return}
         if(!m||!m.id||this.ids.has(m.id))return;
         this.ids.add(m.id);if(this.ids.size>400)this.ids.delete(this.ids.values().next().value);
-        onMsg(m);
+        try{onMsg(m)}catch(e){console.error(e)}
       });
       return c;
     });
@@ -280,7 +329,7 @@ const net={cl:[],ids:new Set(),
 function sendState(){if(net.up()){seqOut=Math.max(seqOut+1,now());net.send({t:'s',S,el:now()-recvAt,ver:VER,seq:seqOut})}}
 function commit(){
   recvAt=now();
-  try{localStorage.setItem('c2x2.S5',JSON.stringify(S))}catch(e){}
+  LS.set('c2x2.S5',JSON.stringify(S))
   sendState();draw();botStep();
 }
 let botTimer=null;
@@ -313,6 +362,18 @@ function newGame(){
   S=init();S.names=n;S.level=+$('lvl').value;S.limit=lim;S.clock=[lim*1000,lim*1000];S.phase='play';
   sel=null;targets=[];commit();
 }
+function sendMove(f,to){
+  pend={f,to,n:S.n||0,tries:0,at:now()};
+  net.send({t:'move',from:f,to,n:S.n||0});
+}
+setInterval(()=>{ // если состояние не пришло, повторяем ход (хост отбросит дубль)
+  if(me!==1||!pend)return;
+  if((S.n||0)!==pend.n){pend=null;return}
+  if(now()-pend.at>2500){
+    if(pend.tries>=3){pend=null;return}
+    pend.tries++;pend.at=now();net.send({t:'move',from:pend.f,to:pend.to,n:pend.n});
+  }
+},500);
 function resign(){
   if(S.phase!=='play'||S.winner!==null)return;
   if(me===0){S.winner=1;S.reason='resign';commit()}
@@ -320,7 +381,7 @@ function resign(){
 }
 function onGuest(m){
   const was=isOnline();seen=now();
-  if(m.t==='move'&&OWNER[TURN[S.turn]]===1)hostMove(m.from,m.to);
+  if(m.t==='move'&&OWNER[TURN[S.turn]]===1&&(m.n===undefined||m.n===(S.n||0)))hostMove(m.from,m.to);
   else if(m.t==='name'){
     const nm=String(m.v).slice(0,16)||'Игрок 2',w=m.ver===VER?'':'Внимание: у друга другая версия страницы, пусть нажмёт Ctrl+F5';
     if(!was||nm!==S.names[1]||w!==warn){warn=w;S.names[1]=nm;commit()}
@@ -331,6 +392,7 @@ function onGuest(m){
 function onHost(m){
   seen=now();
   if(m.t!=='s'||!(m.seq>gseq))return;
+  if(!gseq)animN=m.S.n||0;
   gseq=m.seq;
   const ch=S.turn!==m.S.turn||S.phase!==m.S.phase;
   S=m.S;recvAt=now()-(m.el||0);
@@ -341,7 +403,7 @@ function onHost(m){
 function showStart(){
   const d=$('start');
   d.addEventListener('cancel',e=>e.preventDefault());
-  $('sHost').onclick=()=>{sessionStorage.setItem('c2x2.mode','host');location.href=location.pathname};
+  $('sHost').onclick=()=>{SS.set('c2x2.mode','host');location.href=location.pathname};
   $('sJoin').onclick=()=>{
     const v=$('sCode').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
     if(v.length<4){$('sCode').focus();return}
@@ -353,7 +415,7 @@ function showStart(){
 // ---------- интерфейс ----------
 function setName(v){
   myName=(v||'').trim().slice(0,16)||(me?'Игрок 2':'Игрок 1');
-  localStorage.setItem('c2x2.name',myName);
+  LS.set('c2x2.name',myName);
   if(me===0){S.names[0]=myName;commit()}
   else{S.names[1]=myName;heartbeat();draw()}
 }
@@ -362,7 +424,7 @@ function click(r,c){
   if(sel&&targets.some(t=>t[0]===r&&t[1]===c)){
     const f=sel;sel=null;targets=[];
     if(me===0)hostMove(f,[r,c]);
-    else{net.send({t:'move',from:f,to:[r,c]});draw()}
+    else{sendMove(f,[r,c]);draw()}
     return;
   }
   const p=S.b[r][c];
@@ -373,7 +435,7 @@ function click(r,c){
 function cardBots(el){
   const act=S.phase==='play'&&S.winner===null&&OWNER[TURN[S.turn]]===-1;
   el.className='card'+(act?' act':'');
-  el.innerHTML='<span class="dot on"></span><div class="nm">Боты<div class="sub">'+sw('B')+sw('G')+'Синие + Зелёные, '+(S.level===0?'лёгкие':'нормальные')+'</div></div><div class="clk" data-t="1"></div>';
+  el.innerHTML='<span class="dot on"></span><div class="nm">Боты<div class="sub">'+sw('B')+sw('G')+'Синие + Зелёные, '+(S.level===0?'лёгкие':'нормальные')+(act?'<i class="dots"><b></b><b></b><b></b></i>':'')+'</div></div><div class="clk" data-t="1"></div>';
 }
 function cardMe(el){
   const mc=me?'Y':'R',fc=me?'R':'Y',on=isOnline();
@@ -394,17 +456,30 @@ function renderPlayers(){
 }
 function draw(){
   const el=$('board');el.innerHTML='';
+  const L=S.last, anim=!!L&&(S.n||0)!==animN;
+  if(anim)animN=S.n||0;
+  const myTurn=S.phase==='play'&&S.winner===null&&OWNER[TURN[S.turn]]===me;
+  if(myTurn&&!wasMy&&started){beep(720,.18,.07);buzz(40)}
+  else if(anim){beep(S.cap?220:420,.1);if(S.cap)buzz(20)}
+  wasMy=myTurn;started=true;
   for(let dr=0;dr<N;dr++)for(let dc=0;dc<N;dc++){
     const r=me?N-1-dr:dr,c=me?N-1-dc:dc; // у друга доска повёрнута на 180°
     const d=document.createElement('div');
     if(!ok(r,c)){d.className='c x';el.appendChild(d);continue}
     d.className='c '+((r+c)%2?'d':'l');
-    const L=S.last;
     if(L&&((L[0][0]===r&&L[0][1]===c)||(L[1][0]===r&&L[1][1]===c)))d.classList.add('lm');
     if(sel&&sel[0]===r&&sel[1]===c)d.classList.add('sel');
     const p=S.b[r][c];
     if(targets.some(t=>t[0]===r&&t[1]===c))d.classList.add('mv',p?'cap':'n');
-    if(p){const s=document.createElement('span');s.className='p '+p.c;s.innerHTML='<svg viewBox="0 0 24 24">'+PIECE[p.t]+'</svg>';d.appendChild(s)}
+    if(p){
+      const s=document.createElement('span');s.className='p '+p.c;s.innerHTML='<svg viewBox="0 0 24 24">'+PIECE[p.t]+'</svg>';
+      if(anim&&L[1][0]===r&&L[1][1]===c){
+        const sr=me?N-1-L[0][0]:L[0][0],sc=me?N-1-L[0][1]:L[0][1];
+        s.style.setProperty('--dx',sc-dc);s.style.setProperty('--dy',sr-dr);s.classList.add('slide');
+        if(S.cap)d.classList.add('hit');
+      }
+      d.appendChild(s);
+    }
     d.onclick=()=>click(r,c);
     el.appendChild(d);
   }
@@ -415,8 +490,8 @@ function draw(){
     if(me===0)m.innerHTML=(online?'Друг подключился. Вы красные, он жёлтые, против двух ботов':'Ждём друга. Код игры: <b class="cd">'+code+'</b><br><small>или ссылка: '+esc(link)+'</small>')+'<br><button id="go"'+(online?'':' disabled')+'>Начать игру</button>';
     else m.innerHTML=!net.up()?'Нет связи с серверами. Проверьте интернет или VPN…':!online?'Ищем игру с кодом <b class="cd">'+code+'</b>. Хост должен держать страницу открытой':'Ждём, пока хост начнёт игру…';
   }else if(S.winner!==null){
-    const why={king:'съеден король',time:'вышло время',resign:'вы сдались'}[S.reason]||'';
-    m.innerHTML=(S.winner===0?'<b>Победа!</b> '+esc(S.names[0])+' и '+esc(S.names[1])+' обыграли ботов':'<b>Победили боты</b>: '+why)+(me===0?'<br><button id="go">Новая партия</button>':'');
+    const why={king:S.winner===0?'Король ботов съеден':'Съеден король вашей команды',time:'Вышло время вашей команды',resign:'Вы сдались'}[S.reason]||'';
+    m.innerHTML=(S.winner===0?'<b>Победа!</b>':'<b>Победили боты</b>')+': '+why+(me===0?'<br><button id="go">Новая партия</button>':'');
   }else{
     const o=OWNER[col];
     m.innerHTML='Ход: <b class="'+col+'">'+NAMES[col]+'</b>, '+(o===me?'<b>ваш ход</b>':o===-1?'думает бот':'ходит '+esc(S.names[o]));
@@ -424,8 +499,19 @@ function draw(){
   if(warn)m.innerHTML+='<br><small style="color:#ffb347">'+warn+'</small>';
   m.innerHTML+='<br><small>Связь с серверами: '+net.count()+' из '+BROKERS.length+'</small>';
   if($('go'))$('go').onclick=newGame;
+  const over=S.winner!==null;
+  if(!over)resClosed=false;
+  $('res').hidden=!over||resClosed;
+  if(over){
+    $('rT').textContent=S.winner===0?'Победа!':'Поражение';
+    $('rS').textContent=why2();
+    $('rGo').style.display=me===0?'':'none';
+  }
   if($('menu').open)renderPlayers();
   tick();
+}
+function why2(){
+  return {king:S.winner===0?'Король ботов съеден':'Съеден король вашей команды',time:'Вышло время вашей команды',resign:'Вы сдались'}[S.reason]||'';
 }
 
 // ---------- меню ----------
@@ -436,9 +522,11 @@ function copyLink(btn){
   if(navigator.clipboard)navigator.clipboard.writeText(link).then(done,()=>prompt('Скопируйте ссылку:',link));
   else prompt('Скопируйте ссылку:',link);
 }
-$('bMenu').onclick=()=>{$('nm').value=myName;$('lim').value=S.limit;$('lvl').value=S.level===undefined?1:S.level;renderPlayers();$('menu').showModal()};
-$('bSave').onclick=()=>{setName($('nm').value);$('menu').close()};
+$('bMenu').onclick=()=>{$('snd').checked=snd;$('nm').value=myName;$('lim').value=S.limit;$('lvl').value=S.level===undefined?1:S.level;renderPlayers();$('menu').showModal()};
+$('bSave').onclick=()=>{snd=$('snd').checked;LS.set('c2x2.snd',snd?'1':'0');setName($('nm').value);$('menu').close()};
 $('bClose').onclick=()=>$('menu').close();
+$('rGo').onclick=newGame;
+$('rX').onclick=()=>{resClosed=true;$('res').hidden=true};
 $('bRes').onclick=()=>{if(confirm('Сдаться?')){resign();$('menu').close()}};
 $('bShare').onclick=()=>copyLink($('bShare'));
 $('bCopy').onclick=()=>copyLink($('bCopy'));
@@ -447,11 +535,13 @@ if(me===1){$('bShare').style.display='none';$('hostOnly').style.display='none';$
 // ---------- старт ----------
 $('codeTxt').textContent=mode?code:'—';
 if(mode==='host'){
-  try{const sv=JSON.parse(localStorage.getItem('c2x2.S5'));if(sv&&sv.b)S=sv}catch(e){}
-  S.names[0]=myName;
+  try{const sv=JSON.parse(LS.get('c2x2.S5'));if(sv&&sv.b)S=sv}catch(e){}
+  S.names[0]=myName;animN=S.n||0;
+  $('lim').value=S.limit;$('lvl').value=S.level===undefined?1:S.level;
   net.start(onGuest);
 }else if(mode==='guest')net.start(onHost);
 else showStart();
+keepAwake();
 draw();
 </script>
 </body>
