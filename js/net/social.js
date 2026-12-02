@@ -22,7 +22,7 @@ export function shareSelection(over = null) {
   const key = JSON.stringify(body);
   if (key === lastOut) return;
   lastOut = key;
-  app.net.send({ t: 'sel', ...body, k: now() }, 0);
+  app.net.send({ t: 'sel', ...body, k: now() }, { all: false });
 }
 
 export function sendPing(r, c) {

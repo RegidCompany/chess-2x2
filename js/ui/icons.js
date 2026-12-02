@@ -1,0 +1,20 @@
+// Все значки интерфейса: один стиль линий для кнопок и бонусов.
+const PATHS = {
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  pin: '<path d="M12 21s-6.5-5.600-6.5-11a6.500 6.500 0 0 1 13 0c0 5.400-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14.500c1 1.300 2.400 2 4 2s3-.7 4-2M9 9.500h.01M15 9.500h.01"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4M5 12v8h14v-8"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  shield: '<path d="M12 3l7 3v5.500c0 4.500-3 8-7 9.500-4-1.500-7-5-7-9.500V6z"/>',
+  freeze: '<path d="M12 3v18M4.200 7.500l15.600 9M4.200 16.500l15.600-9M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
+  time: '<circle cx="12" cy="13.500" r="7.500"/><path d="M12 10v3.500l2.500 2M9.500 2.500h5"/>',
+};
+
+export const icon = (name) =>
+  `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+
+export function installIcons(root = document) {
+  for (const el of root.querySelectorAll('[data-icon]')) el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
+}

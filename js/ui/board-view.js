@@ -7,6 +7,7 @@ import { pieceSVG } from './pieces.js';
 import { sfx, buzz } from './audio.js';
 import { burst, ring, floatText, shake, toast, calm } from './effects.js';
 import { damp, moveFrame, sampleCount } from './motion.js';
+import { icon } from './icons.js';
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // запас по таймеру нужен только для фоновой вкладки, где анимации стоят
@@ -102,8 +103,8 @@ export function createBoardView(root, { flip, onIdle }) {
       wanted.add(key);
       if (bonuses.has(key)) continue;
       const d = document.createElement('div');
-      d.className = 'bonus';
-      d.innerHTML = `<span>${BONUS[b.type].icon}</span>`;
+      d.className = `bonus ${b.type}`;
+      d.innerHTML = `<span>${icon(b.type)}</span>`;
       d.title = BONUS[b.type].name;
       d.style.transform = pos(b.r, b.c);
       bonusEl.appendChild(d);
@@ -229,7 +230,7 @@ export function createBoardView(root, { flip, onIdle }) {
     if (ev.bonus) applyBonusEffect(ev, rec, r2, c2);
     for (const skip of ev.skipped) {
       if (skip.why === 'freeze') {
-        toast(`❄️ ${NAMES[skip.c]} пропускают ход`);
+        toast(`Заморозка: ${NAMES[skip.c].toLowerCase()} пропускают ход`);
         for (const x of pieces.values()) if (x.color === skip.c) x.el.classList.remove('frozen');
       } else toast(`${NAMES[skip.c]}: ходить нечем, пропуск`);
     }
@@ -239,7 +240,7 @@ export function createBoardView(root, { flip, onIdle }) {
     if (ev.blocked) {
       sfx.shield();
       ring(fx, c, r, '#9fe8ff', 3.2);
-      floatText(fx, c, r, '🛡️ Щит!', '#9fe8ff');
+      floatText(fx, c, r, 'Щит', '#9fe8ff', 'shield');
       for (const x of pieces.values()) {
         if (x.r === ev.to[0] && x.c === ev.to[1]) x.el.classList.remove('shielded');
       }
@@ -278,13 +279,13 @@ export function createBoardView(root, { flip, onIdle }) {
     ring(fx, c, r, '#fff', 4);
     burst(fx, c, r, '#fff', 14);
     const mine = TEAM[ev.c] === 0;
-    let text = `${BONUS[ev.bonus].icon} ${BONUS[ev.bonus].name}`;
+    let text = BONUS[ev.bonus].name;
     if (ev.bonus === 'shield') rec.el.classList.add('shielded');
     if (ev.bonus === 'freeze') {
       for (const x of pieces.values()) if (x.color === ev.frozen) x.el.classList.add('frozen');
     }
-    if (ev.bonus === 'time') text = mine ? '⏱️ +30 секунд' : '⏱️ Боты украли 15 секунд';
-    floatText(fx, c, r, text);
+    if (ev.bonus === 'time') text = mine ? '+30 секунд' : 'Боты украли 15 секунд';
+    floatText(fx, c, r, text, '#fff', ev.bonus);
     toast(`${NAMES[ev.c]}: ${text}`);
   }
 
@@ -419,7 +420,7 @@ export function createBoardView(root, { flip, onIdle }) {
     ping(r, c, color) {
       const [y, x] = view(r, c);
       for (let i = 0; i < 3; i++) setTimeout(() => ring(fx, x, y, COLORS[color], 3.5), i * 280);
-      floatText(fx, x, y, '📍', COLORS[color]);
+      floatText(fx, x, y, '', COLORS[color], 'pin');
     },
 
     cellAt(px, py) {

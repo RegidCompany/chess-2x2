@@ -1,25 +1,34 @@
 // Друг: показывает состояние хоста и сообщает ему о своих действиях.
 // Все действия (готовность, ход, сдача) повторяются в каждом «hello»,
 // пока хост их не подтвердит, поэтому потерянное сообщение ничего не ломает.
-import { VER, OFFLINE_AFTER } from '../core/config.js';
-import { applyMove, isValidState } from '../core/rules.js';
+import { VER, OFFLINE_AFTER, HELLO_EVERY, HELLO_FAST } from '../core/config.js';
+import { applyMove } from '../core/rules.js';
+import { unpackState } from './wire.js';
 import { app, now, isOnline } from '../store.js';
 import { receiveSocial } from './social.js';
 
 let epoch = 0;
 let rev = -1;
 let epochHeard = 0;
+let helloAt = 0;
 
-export function sendHello() {
+export function sendHello(via = null) {
   if (!app.net) return;
   const p = app.pend;
+  helloAt = now();
   app.net.send({
     t: 'hello', ver: VER, name: app.myName, rtt: app.rtt, t0: now(),
     ack: { epoch, rev },
     ready: app.readyFor,
     resign: app.resignFor,
     move: p ? { mid: p.mid, gid: p.gid, n: p.n, from: p.from, to: p.to } : null,
-  });
+  }, { all: !app.synced || !!p || !isOnline(), via });
+}
+
+/** Вызывается по таймеру: пока связи нет, стучимся чаще. */
+export function helloTick() {
+  const settled = app.synced && !app.pend && isOnline();
+  if (now() - helloAt >= (settled ? HELLO_EVERY : HELLO_FAST)) sendHello();
 }
 
 export function onHost(m) {
@@ -33,10 +42,16 @@ export function onHost(m) {
     return;
   }
   if ((m.to && m.to !== app.sid) || (m.seat && m.seat !== app.sid)) return; // это не нам
+  if (m.ver !== VER) { // другая версия: позицию не разобрать, просим обновиться
+    app.warn = 'Версии игры различаются. Обоим обновить страницу (Ctrl+F5).';
+    app.render();
+    return;
+  }
   if (!Number.isFinite(m.epoch) || !Number.isInteger(m.rev)) return;
   if (m.epoch < epoch && now() - epochHeard < OFFLINE_AFTER) return; // запоздавшее от старой загрузки
   const fresh = !!m.S && (m.epoch !== epoch || m.rev > rev);
-  if (fresh && !isValidState(m.S)) return;
+  const incoming = fresh ? unpackState(m.S) : null;
+  if (fresh && !incoming) return;
 
   const wasOnline = isOnline(), wasSynced = app.synced, wasBusy = app.busy;
   app.seen = now();
@@ -44,12 +59,12 @@ export function onHost(m) {
   app.busy = false;
   app.joined = true;
   app.peerInst = m.inst;
-  app.warn = m.ver === VER ? '' : 'Версии страницы различаются: обоим нажать Ctrl+F5';
+  app.warn = '';
   if (m.to && m.echo) app.rtt = Math.max(0, now() - m.echo);
 
   let changed = false;
   if (fresh) {
-    const s = m.S;
+    const s = incoming;
     changed = app.S.gid !== s.gid || app.S.n !== s.n || app.S.phase !== s.phase || app.S.winner !== s.winner;
     app.S = s;
     epoch = m.epoch;
@@ -78,7 +93,7 @@ export function onHost(m) {
 export function guestMove(from, to) {
   const predicted = structuredClone(app.S);
   if (!applyMove(predicted, from, to)) return;
-  app.pend = { mid: 1 + Math.floor(Math.random() * 1e9), from, to, gid: app.S.gid, n: app.S.n, predicted };
+  app.pend = { mid: 1 + Math.floor(Math.random() * 1e9), from, to, gid: app.S.gid, n: app.S.n, at: now(), predicted };
   sendHello();
   app.render();
 }

@@ -3,88 +3,118 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#14161c">
+<meta name="theme-color" content="#0f1218">
 <title>Шахматы 2×2</title>
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/lobby.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/hud.css">
-<link rel="stylesheet" href="css/lobby.css">
 <link rel="stylesheet" href="css/effects.css">
+<link rel="modulepreload" href="js/main.js">
 </head>
 <body>
 <div id="app">
-  <div class="top"><b>Шахматы 2×2 <small id="ver"></small></b>
-    <span class="bt" id="bar" hidden><button class="g" id="bShare">Ссылка</button><button class="g" id="bMenu"><span class="dot" id="mdot"></span> Меню</button></span></div>
+  <header class="top">
+    <span class="brand"><i class="mark" aria-hidden="true"><b></b><b></b></i>Шахматы 2×2</span>
+    <span id="bar" hidden>
+      <button class="chip" id="bConn" data-tone="wait" aria-label="Состояние связи"><i class="dot"></i><span id="connText">Подключение</span></button>
+      <button class="icon" id="bMenu" data-icon="menu" aria-label="Меню"></button>
+    </span>
+  </header>
 
-  <section id="lobby" hidden>
-    <div class="lb-col">
-    <div class="lb-code">Код игры<b id="lCode"></b></div>
-    <div class="lr" id="lInvite"><button id="lShare">📨 Пригласить друга</button><button class="g" id="lCopy">Копировать ссылку</button></div>
-    <div id="lSlots"></div>
-    </div>
-    <div class="lb-col">
-    <label for="lName">Ваше имя</label>
-    <input id="lName" maxlength="16" autocomplete="off">
-    <div class="opts">
-      <label>Время команды<select id="lim"><option value="0">Без лимита</option><option value="180">3 мин</option><option value="300">5 мин</option><option value="600">10 мин</option><option value="900">15 мин</option><option value="1800">30 мин</option></select></label>
-      <label>Боты<select id="lvl"><option value="0">Лёгкие</option><option value="1">Нормальные</option><option value="2">Сложные</option></select></label>
-    </div>
-    <label class="chk"><input type="checkbox" id="bon"> Бонусы на доске</label>
-    <button id="lGo" class="wide big"></button>
-    <div id="lHint" aria-live="polite"></div>
-    <button class="g wide" id="lLeave">Выйти</button>
-    <small id="lNet"></small>
-    </div>
+  <section id="start" hidden>
+    <div id="hero" aria-hidden="true"></div>
+    <h1>Вдвоём против ботов</h1>
+    <p class="lead">Вы с другом в одной команде на доске-кресте. Ходят четыре цвета, играют два человека и два бота.</p>
+    <button id="sResume" class="wide big primary" hidden>Продолжить партию</button>
+    <button id="sHost" class="wide big primary">Создать игру</button>
+    <form id="joinForm" class="join">
+      <input id="sCode" placeholder="Код или ссылка друга" autocomplete="off" autocapitalize="characters" aria-label="Код игры">
+      <button class="quiet">Войти</button>
+    </form>
+    <small class="ver"></small>
   </section>
 
-  <div id="main" hidden>
-    <div class="card" id="ct"></div>
-    <div id="turns"></div>
+  <section id="lobby" hidden>
+    <div class="code"><small>Код игры</small><b id="lCode"></b></div>
+    <div class="row" id="lInvite">
+      <button id="lShare" class="quiet"><i data-icon="share"></i><span class="lbl">Пригласить</span></button>
+      <button id="lCopy" class="quiet"><i data-icon="copy"></i><span class="lbl">Ссылка</span></button>
+    </div>
+    <ul id="seats"></ul>
+    <div id="settings">
+      <div class="field"><span>Время команды, мин</span><div class="seg" id="segLim"></div></div>
+      <div class="field"><span>Боты</span><div class="seg" id="segLvl"></div></div>
+      <label class="field switch"><span>Бонусы на доске</span><input type="checkbox" id="bon"><i></i></label>
+    </div>
+    <p id="summary" hidden></p>
+    <button id="lGo" class="wide big primary"></button>
+    <p id="lHint" aria-live="polite"></p>
+    <button id="lLeave" class="wide plain">Выйти</button>
+  </section>
+
+  <main id="main" hidden>
+    <ol id="turns"></ol>
     <div id="stage">
       <div id="board"></div>
-      <div id="veil" hidden><div id="veilBig"></div><div id="veilText"></div><button id="vBtn"></button></div>
+      <div id="veil" hidden><div id="veilBig"></div><div id="veilText"></div><button id="vBtn" class="quiet"></button></div>
       <div id="toasts" aria-live="polite"></div>
     </div>
-    <div class="card" id="cb"></div>
-    <div id="social" hidden><button class="g" id="bPing" title="Показать клетку напарнику">📍</button><span id="emotes"></span></div>
-    <div id="msg"></div>
+    <div id="status">
+      <div class="st"><b id="stTitle"></b><span id="stSub"></span></div>
+      <span id="clock" class="clk"></span>
+      <button id="stNew" class="primary" hidden>Новая партия</button>
+    </div>
+    <div id="social">
+      <button class="icon" id="bPing" data-icon="pin" aria-label="Показать клетку напарнику" title="Показать клетку напарнику"></button>
+      <button class="icon" id="bEmo" data-icon="smile" aria-label="Реакция" aria-expanded="false"></button>
+      <span id="emotes" hidden></span>
+    </div>
+  </main>
+</div>
+
+<div id="res" hidden>
+  <div class="sheet">
+    <i id="rIcon"></i>
+    <h2 id="rT"></h2>
+    <p id="rS"></p>
+    <small id="rStat"></small>
+    <div class="row"><button id="rGo" class="primary">Новая партия</button><button id="rX" class="quiet">Закрыть</button></div>
   </div>
 </div>
 
-<div id="res" hidden><div class="rb"><div class="rt" id="rT"></div><div id="rS"></div><small id="rStat"></small><div class="row"><button id="rGo">Новая партия</button><button class="g" id="rX">Закрыть</button></div></div></div>
-
-<dialog id="start">
-  <h3>♟ Шахматы 2×2</h3>
-  <p class="lead">Вы с другом в одной команде против двух ботов</p>
-  <button id="sResume" class="wide big" hidden>⏯ Продолжить партию</button>
-  <button id="sHost" class="wide big">➕ Создать новую игру</button>
-  <div class="or">или войти к другу</div>
-  <div class="lr"><input id="sCode" placeholder="Код или ссылка" autocomplete="off" autocapitalize="characters"><button id="sJoin">Войти</button></div>
+<dialog id="menu">
+  <div class="dh"><h3>Меню</h3><button class="icon" data-icon="x" data-close aria-label="Закрыть"></button></div>
+  <label class="field"><span>Ваше имя</span><input id="nm" maxlength="16" placeholder="Как вас зовут?" autocomplete="off"></label>
+  <div class="field"><span>Скорость анимации</span><div class="seg" id="segSpeed"></div></div>
+  <label class="field switch"><span>Звук и вибрация</span><input type="checkbox" id="snd"><i></i></label>
+  <label class="field switch"><span>Подсказки об опасности</span><input type="checkbox" id="hints"><i></i></label>
+  <div class="stack">
+    <button id="bShare" class="quiet">Пригласить друга</button>
+    <button id="bNew" class="quiet">Новая партия</button>
+    <button id="bRes" class="quiet">Сдаться</button>
+    <button id="bLeave" class="plain">Выйти из игры</button>
+  </div>
+  <details>
+    <summary>Правила</summary>
+    <p><b>Команды.</b> Вы с другом против двух ботов. Хост играет красными снизу, друг жёлтыми сверху. Ходят по кругу: красные, синие, жёлтые, зелёные.</p>
+    <p><b>Победа.</b> Съешьте любого короля ботов. Если съеден король кого-то из вас или вышло время, побеждают боты. Шаха и рокировки нет, пешка становится ферзём на 11-й линии.</p>
+    <p><b>Бонусы.</b> Щит спасает фигуру от одного удара. Заморозка: следующий соперник пропускает ход. Время: +30 секунд вам, а если бонус взял бот, вы теряете 15.</p>
+    <p><b>Подсказки.</b> Красная рамка: вашу фигуру могут забрать. Оранжевая точка: на этой клетке опасно. Метка на клетку видна напарнику.</p>
+    <p><b>Если друг пропал.</b> Партия встаёт на паузу, время не идёт.</p>
+  </details>
+  <small class="ver"></small>
 </dialog>
 
-<dialog id="menu">
-  <h3>Меню</h3>
-  <div class="code">Код игры <b id="codeTxt"></b></div>
-  <div id="plist"></div>
-  <div id="linkBox"><label for="lnk">Ссылка для друга</label><div class="lr"><input id="lnk" readonly><button id="bCopy">Копировать</button></div></div>
-  <label for="nm">Ваше имя</label>
-  <input id="nm" maxlength="16" placeholder="Как вас зовут?">
-  <label class="chk"><input type="checkbox" id="snd"> Звук и вибрация</label>
-  <label class="chk"><input type="checkbox" id="hints"> Подсказки об опасности</label>
-  <label for="speed">Скорость анимации</label>
-  <select id="speed"><option value="slow">Плавная</option><option value="normal">Обычная</option><option value="fast">Быстрая</option></select>
-  <div class="row"><button id="bSave">Сохранить</button><button class="g" id="bClose">Закрыть</button></div>
-  <div class="row"><button id="bNew" class="g">Новая партия</button><button class="g" id="bRes">Сдаться</button><button class="g" id="bSync">🔄 Переподключиться</button><button class="g" id="bLeave">Выйти из игры</button></div>
-  <small><b>Старт.</b> Играть можно только вдвоём: друг заходит по ссылке и нажимает «Я готов», затем хост нажимает «Начать игру». Если кто-то отключился, партия встаёт на паузу и время не идёт.<br>
-  <b>Команды.</b> Вы с другом против двух ботов. <b>Хост</b> играет красными (снизу), <b>друг</b> жёлтыми (сверху, доска у него повёрнута). Ходы по кругу: красные, синие, жёлтые, зелёные.<br>
-  <b>Победа:</b> съешьте любого короля ботов. Если съеден король кого-то из вас или вышло время, побеждают боты. Шаха и рокировки нет. Пешка становится ферзём на 11-й линии.<br>
-  <b>Бонусы:</b> 🛡️ щит спасает фигуру от одного удара; ❄️ следующий соперник пропускает ход; ⏱️ +30 секунд вам (если подберёт бот, вы теряете 15).<br>
-  <b>Подсказки:</b> красная рамка — вашу фигуру могут забрать; оранжевая точка — на этой клетке опасно.<br>
-  <b>Напарнику:</b> он видит, какую фигуру вы выбрали. Кнопка 📍 (или правый клик) ставит метку на клетку.</small>
+<dialog id="net">
+  <div class="dh"><h3>Связь</h3><button class="icon" data-icon="x" data-close aria-label="Закрыть"></button></div>
+  <p id="netSummary"></p>
+  <ul id="netList"></ul>
+  <button id="bSync" class="quiet wide">Переподключиться</button>
+  <small id="netVer"></small>
 </dialog>
 
 <script src="js/file-check.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

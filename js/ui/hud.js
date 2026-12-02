@@ -1,22 +1,22 @@
-// Всё вокруг доски: карточки команд, очередь ходов, сообщения, меню, итог партии.
-import { TURN, TEAM, OWNER, NAMES, VAL, EMOTES, BROKERS, COUNTDOWN } from '../core/config.js';
+// Игровой экран: очередь ходов, строка состояния, связь, пауза, итог партии.
+import { TURN, TEAM, OWNER, VAL, EMOTES, COUNTDOWN, VER } from '../core/config.js';
 import { attacks } from '../core/rules.js';
 import { app, now, shown, isOnline, isPlaying, isRunning, timeLeft } from '../store.js';
 import { $, esc, setHTML } from './dom.js';
 import { sendEmote } from '../net/social.js';
 import { pieceSVG } from './pieces.js';
+import { icon } from './icons.js';
 import { sfx, buzz } from './audio.js';
 import { confetti, toast } from './effects.js';
 
-const dotColor = (c) => `<span class="${c} sw"></span>`;
-
 const REASONS = {
-  king: (w) => (w === 0 ? 'Король ботов съеден' : 'Съеден король вашей команды'),
+  king: (w) => (w === 0 ? 'Король ботов взят' : 'Взят король вашей команды'),
   time: () => 'Вышло время вашей команды',
-  resign: () => 'Вы сдались',
+  resign: () => 'Ваша команда сдалась',
 };
 const reason = (s) => REASONS[s.reason]?.(s.winner) || '';
 const points = (list) => list.reduce((a, t) => a + (t === 'K' ? 0 : VAL[t]), 0);
+const dots = '<span class="dots"><i></i><i></i><i></i></span>';
 
 /** Фигуры команды людей, которые боты могут забрать прямо сейчас. */
 export function dangerSet(s) {
@@ -32,53 +32,92 @@ export function dangerSet(s) {
   return { out, king };
 }
 
-function trophies(types, colors, lead) {
-  const sorted = [...types].sort((a, b) => VAL[b] - VAL[a]);
-  const icons = sorted.map((t, i) => `<i class="${colors[i % 2]}">${pieceSVG(t, colors[i % 2])}</i>`).join('');
-  return `<div class="taken">${icons}${lead > 0 ? `<b>+${lead}</b>` : ''}</div>`;
+// ---------- связь ----------
+let syncedAt = 0;
+
+/** [тон, короткая подпись] для значка вверху. */
+function connState() {
+  if (!app.net) return ['bad', 'Нет связи'];
+  if (!app.net.up()) return ['wait', 'Подключение'];
+  if (app.busy) return ['bad', 'Место занято'];
+  if (!isOnline()) return ['wait', app.me ? 'Ищем хоста' : 'Ждём друга'];
+  if (app.synced && !app.pend) syncedAt = now();
+  if (now() - syncedAt > 1500) return ['wait', 'Сверяем'];
+  return ['good', app.rtt ? `${app.rtt} мс` : 'На связи'];
 }
 
-function cards(s) {
-  const diff = points(s.lost[1]) - points(s.lost[0]);
-  const botsTurn = isRunning(s) && OWNER[TURN[s.turn]] === -1;
-  const level = ['лёгкие', 'нормальные', 'сложные'][s.level] || 'нормальные';
-  const top = $('ct'), bottom = $('cb');
-  top.classList.toggle('act', botsTurn);
-  setHTML(top, `<span class="dot on"></span><div class="nm">Боты<div class="sub">${dotColor('B')}${dotColor('G')}Синие + Зелёные, ${level}${botsTurn ? '<i class="dots"><b></b><b></b><b></b></i>' : ''}</div>${trophies(s.lost[0], ['R', 'Y'], -diff)}</div><div class="clk">Бот</div>`);
-
-  const me = app.me, myColor = me ? 'Y' : 'R', friend = me ? 'R' : 'Y';
-  const on = isOnline();
-  const status = on ? 'в сети' : 'не в сети';
-  bottom.classList.toggle('act', isRunning(s) && OWNER[TURN[s.turn]] === me);
-  setHTML(bottom, `<span class="dot${app.net?.up() ? ' on' : ''}"></span><div class="nm">${esc(s.names[me])} (вы)<div class="sub">${dotColor(myColor)}${NAMES[myColor]}. Напарник: ${esc(s.names[1 - me])}, ${dotColor(friend)}${NAMES[friend]}, ${status}</div>${trophies(s.lost[1], ['B', 'G'], diff)}</div><div class="clk" id="clock"></div>`);
+/** Что сейчас со связью и что сделать. */
+export function connAdvice() {
+  if (!app.net) return app.warn || 'Связь не запущена.';
+  const count = app.net.count(), total = app.net.total;
+  if (!count) {
+    return now() - app.since < 8000 ? 'Соединяемся с серверами…'
+      : 'Ни один сервер не отвечает. Смените сеть (Wi-Fi или мобильный интернет) и нажмите «Переподключиться».';
+  }
+  if (isOnline()) return `Напарник на связи. Работают серверы: ${count} из ${total}.`;
+  return `Работают серверы: ${count} из ${total}, но напарника не слышно. ` + (app.me
+    ? 'Хост должен держать игру открытой на экране телефона. Проверьте код игры.'
+    : 'Проверьте, что друг открыл вашу ссылку и держит игру на экране.');
 }
 
-function turnStrip(s) {
+export function renderNet() {
+  const rows = (app.net?.status() || []).map((l) => {
+    const text = l.state === 'up' ? (l.rtt === null ? 'подключён' : `${l.rtt} мс`)
+      : l.state === 'connecting' ? 'подключается' : 'не отвечает';
+    return `<li class="${l.state}"><i></i><span>${esc(l.name)}</span>${l.partner ? '<em>напарник здесь</em>' : ''}<b>${text}</b></li>`;
+  }).join('');
+  setHTML($('netList'), rows);
+  $('netSummary').textContent = connAdvice();
+  $('netVer').textContent = `Код игры ${app.code || 'нет'}, версия ${VER}`;
+}
+
+// ---------- игровой экран ----------
+function turns(s) {
   setHTML($('turns'), TURN.map((c, i) => {
     const owner = OWNER[c];
     const label = owner === -1 ? 'Бот' : owner === app.me ? 'Вы' : esc(s.names[owner]);
     const active = isPlaying(s) && s.turn === i;
-    return `<div class="chip ${c}${active ? ' act' : ''}">${s.frozen[c] ? '❄️ ' : '<span class="sw"></span>'}<span>${label}</span></div>`;
+    return `<li class="${c}${active ? ' act' : ''}"${active ? ' aria-current="step"' : ''}>${s.frozen[c] ? icon('freeze') : '<i></i>'}<span>${label}</span></li>`;
   }).join(''));
 }
 
-function message(s, kingInDanger) {
-  let html = '';
-  if (s.phase === 'countdown') html = 'Приготовьтесь!';
-  else if (s.winner !== null) {
-    html = `${s.winner === 0 ? '<b>Победа!</b>' : '<b>Победили боты</b>'}: ${reason(s)}` +
-      (app.me === 0 ? '<br><button data-new>Новая партия</button>' : '<br>Новую партию открывает хост');
-  } else if (s.paused || !isOnline()) html = '<b>⏸ Пауза</b>';
-  else if (isPlaying(s)) {
-    const color = TURN[s.turn], owner = OWNER[color];
-    html = `Ход: <b class="${color}">${NAMES[color]}</b>, ` +
-      (owner === app.me ? '<b>ваш ход</b>' : owner === -1 ? 'думает бот' : `ходит ${esc(s.names[owner])}`);
-    if (kingInDanger) html += '<br><b class="alarm">⚠️ Король вашей команды под ударом!</b>';
+/** Что взяла ваша команда и на сколько очков она впереди. */
+function taken(s) {
+  if (!s.lost[1].length) return 'Возьмите любого короля ботов';
+  const list = [...s.lost[1]].sort((a, b) => VAL[b] - VAL[a]).slice(0, 9);
+  const lead = points(s.lost[1]) - points(s.lost[0]);
+  return `<span class="taken">${list.map((t, i) => pieceSVG(t, i % 2 ? 'G' : 'B')).join('')}</span>` +
+    `<span class="lead ${lead < 0 ? 'behind' : ''}">${lead > 0 ? '+' : ''}${lead}</span>`;
+}
+
+function status(s, kingInDanger) {
+  let title = '', sub = '', tone = '';
+  if (s.phase === 'countdown') [title, sub] = ['Приготовьтесь', 'Партия сейчас начнётся'];
+  else if (s.winner !== null) [title, sub] = [s.winner === 0 ? 'Победа' : 'Победили боты', reason(s)];
+  else if (s.paused || !isOnline()) [title, sub] = ['Пауза', app.me ? 'Ждём хоста' : 'Ждём напарника'];
+  else {
+    const owner = OWNER[TURN[s.turn]];
+    if (owner === app.me) [title, tone] = ['Ваш ход', 'mine'];
+    else title = owner === -1 ? `Думает бот${dots}` : `Ходит ${esc(s.names[owner])}`;
+    sub = taken(s);
+    if (kingInDanger) [sub, tone] = ['Ваш король под ударом', `${tone} alarm`];
+    if (app.pend && now() - app.pend.at > 1200) title = `Отправляем ход${dots}`;
   }
-  if (app.warn) html += `<br><small class="warn">${esc(app.warn)}</small>`;
-  const sync = !isOnline() ? '🔴 Нет напарника' : app.synced && !app.pend ? `🟢 Синхронизировано · ${app.rtt} мс` : '🟡 Синхронизация…';
-  html += `<br><small>${sync} · серверы ${app.net ? app.net.count() : 0}/${BROKERS.length}</small>`;
-  setHTML($('msg'), html);
+  if (app.warn) [sub, tone] = [esc(app.warn), 'alarm'];
+  $('status').className = tone;
+  setHTML($('stTitle'), title);
+  setHTML($('stSub'), sub);
+  const again = s.winner !== null && app.me === 0;
+  $('stNew').hidden = !again;
+  $('clock').hidden = again;
+}
+
+export function renderClock() {
+  const s = app.S, el = $('clock');
+  if (!s.limit) { el.textContent = '∞'; el.classList.remove('low'); return; }
+  const v = timeLeft(), sec = Math.ceil(v / 1000);
+  el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  el.classList.toggle('low', v < 30000);
 }
 
 let lastCount = 0;
@@ -88,29 +127,19 @@ function veil(s) {
   const counting = s.phase === 'countdown';
   const stopped = isPlaying(s) && (s.paused || !isOnline());
   $('veil').hidden = !counting && !stopped;
-  const num = counting ? Math.max(1, Math.ceil((COUNTDOWN - (now() - app.turnAt)) / 1000)) : 0;
+  const num = counting ? Math.min(3, Math.max(1, Math.ceil((COUNTDOWN - (now() - app.turnAt)) / 1000))) : 0;
   if (num && num !== lastCount) sfx.ping();
   lastCount = num;
   if ($('veil').hidden) return;
   $('veil').classList.toggle('count', counting);
-  setHTML($('veilBig'), counting ? `<b key="${num}">${Math.min(num, 3)}</b>` : '⏸');
+  setHTML($('veilBig'), counting ? `<b data-n="${num}">${num}</b>` : icon('pause'));
   $('vBtn').hidden = counting;
-  $('vBtn').textContent = app.me === 0 ? '📨 Отправить ссылку' : '🔄 Переподключиться';
-  $('veilText').textContent = counting ? 'Приготовьтесь!'
-    : !app.net?.up() ? 'Нет интернета или серверов связи. Переподключаемся…'
+  $('vBtn').textContent = app.me === 0 ? 'Отправить ссылку' : 'Переподключиться';
+  $('veilText').textContent = counting ? ''
+    : !app.net?.up() ? 'Нет связи с серверами. Переподключаемся.'
       : app.busy ? 'Ваше место занял другой игрок.'
-        : !isOnline() ? (app.me === 0 ? 'Напарник отключился. Партия на паузе, время не идёт.' : 'Нет связи с хостом. Партия на паузе.')
-          : 'Возобновляем партию…';
-}
-
-export function renderPlayers() {
-  const s = app.S;
-  setHTML($('plist'), ['R', 'Y', 'B', 'G'].map((color) => {
-    const o = OWNER[color], me = o === app.me, on = o === -1 || me || isOnline();
-    const status = o === -1 ? 'Бот' : me ? 'Это вы' : on ? 'В сети' : 'Не в сети';
-    return `<div class="pl"><span class="dot${on ? ' on' : ''}"></span><div class="nm">${o === -1 ? 'Бот' : esc(s.names[o])}<div class="sub">${dotColor(color)}${NAMES[color]}</div></div><span class="bd${on ? ' ok' : ''}">${status}</span></div>`;
-  }).join(''));
-  $('lnk').value = app.link;
+        : !isOnline() ? (app.me === 0 ? 'Напарник отключился. Время не идёт.' : 'Нет связи с хостом. Время не идёт.')
+          : 'Продолжаем партию.';
 }
 
 let wasMyTurn = null;
@@ -122,65 +151,70 @@ export function closeResult() {
   $('res').hidden = true;
 }
 
+function result(s, idle) {
+  const show = s.winner !== null && !app.pend && idle && closed !== s.gid && s.phase === 'play';
+  $('res').hidden = !show;
+  if (!show) return;
+  const won = s.winner === 0;
+  setHTML($('rIcon'), pieceSVG('K', won ? (app.me ? 'Y' : 'R') : 'B'));
+  $('rT').textContent = won ? 'Победа' : 'Поражение';
+  $('rS').textContent = reason(s);
+  $('rStat').textContent = `Ходов: ${s.n}. Очки за фигуры: вы ${points(s.lost[1])}, боты ${points(s.lost[0])}.` +
+    (app.me ? ' Новую партию открывает хост.' : '');
+  $('rGo').hidden = app.me !== 0;
+  if (finished !== s.gid) {
+    finished = s.gid;
+    if (won) { sfx.win(); confetti(); } else sfx.lose();
+  }
+}
+
 export function renderHud(kingInDanger) {
   const s = shown();
-  cards(s);
-  turnStrip(s);
-  message(s, kingInDanger);
+  turns(s);
+  status(s, kingInDanger);
   veil(s);
-  $('mdot').className = `dot${isOnline() ? ' on' : ''}`;
-  $('social').hidden = !isRunning(s) || !isOnline();
-  if ($('menu').open) renderPlayers();
+  const [tone, label] = connState();
+  $('bConn').dataset.tone = tone;
+  $('connText').textContent = label;
+  if ($('net').open) renderNet();
+
+  const live = isRunning(s) && isOnline();
+  $('bPing').disabled = $('bEmo').disabled = !live;
+  if (!live) { showEmotes(false); setPingMode(false); }
 
   // «ваш ход» объявляем, когда доиграла анимация
   const idle = app.view.idle();
-  const myTurn = isRunning(s) && isOnline() && OWNER[TURN[s.turn]] === app.me;
+  const myTurn = live && OWNER[TURN[s.turn]] === app.me;
   if (idle) {
-    if (myTurn && wasMyTurn === false) { sfx.turn(); buzz(40); toast('Ваш ход!'); }
+    if (myTurn && wasMyTurn === false) { sfx.turn(); buzz(40); toast('Ваш ход'); }
     wasMyTurn = myTurn;
   }
-
-  const over = s.winner !== null && !app.pend;
-  const show = over && idle && closed !== s.gid;
-  $('res').hidden = !show;
-  if (show) {
-    $('rT').textContent = s.winner === 0 ? '🏆 Победа!' : 'Поражение';
-    $('rS').textContent = reason(s);
-    $('rStat').textContent = `Ходов: ${s.n}. Очки за фигуры: вы ${points(s.lost[1])}, боты ${points(s.lost[0])}${app.me ? '. Новую партию открывает хост' : ''}`;
-    $('rGo').hidden = app.me !== 0;
-    if (finished !== s.gid) {
-      finished = s.gid;
-      if (s.winner === 0) { sfx.win(); confetti(); } else sfx.lose();
-    }
-  }
+  result(s, idle);
   renderClock();
 }
 
-export function renderClock() {
-  const el = $('clock');
-  if (!el) return;
-  const s = app.S;
-  if (!s.limit) { el.textContent = '∞'; return; }
-  const v = timeLeft(), sec = Math.ceil(v / 1000);
-  el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-  el.classList.toggle('low', v < 30000);
-}
-
+// ---------- метки и реакции ----------
 export function setPingMode(on) {
   app.pingMode = on;
   $('bPing').classList.toggle('on', on);
   $('board').classList.toggle('pinging', on);
 }
 
+function showEmotes(on) {
+  $('emotes').hidden = !on;
+  $('bEmo').setAttribute('aria-expanded', String(on));
+}
+
 export function buildSocialBar() {
-  const box = $('emotes');
-  EMOTES.forEach((emoji, i) => {
+  EMOTES.forEach((emoji) => {
     const b = document.createElement('button');
-    b.className = 'g';
+    b.type = 'button';
     b.textContent = emoji;
-    b.onclick = () => sendEmote(i);
-    box.appendChild(b);
+    b.onclick = () => { sendEmote(EMOTES.indexOf(emoji)); showEmotes(false); };
+    $('emotes').appendChild(b);
   });
+  $('bEmo').onclick = () => showEmotes($('emotes').hidden);
+  addEventListener('pointerdown', (e) => { if (!e.target.closest('#social')) showEmotes(false); });
   $('bPing').onclick = () => {
     setPingMode(!app.pingMode);
     if (app.pingMode) toast('Нажмите на клетку, чтобы показать её напарнику');

@@ -9,6 +9,7 @@
 import { VER, TURN, TEAM, OWNER, BOT_PAUSE, COUNTDOWN, HELLO_EVERY, OFFLINE_AFTER } from '../core/config.js';
 import { createState, applyMove, spawnBonus, isValidState, isSquare } from '../core/rules.js';
 import { pickMove } from '../core/bot.js';
+import { packState } from './wire.js';
 import { app, local, now, isOnline, isPlaying, isRunning, timeLeft } from '../store.js';
 import { receiveSocial } from './social.js';
 
@@ -59,12 +60,15 @@ export function persist() {
 // ---------- отправка ----------
 const isSynced = () => !!ack && ack.epoch === epoch && ack.rev === rev;
 
-function transmit(full, extra = {}) {
+function transmit(full, extra = {}, via = null) {
   if (!app.net) return;
   const msg = { t: 'host', ver: VER, epoch, rev, el: now() - app.turnAt, seat: app.S.seat, ...extra };
-  if (full) { msg.S = app.S; lastFull = now(); }
-  app.net.send(msg);
+  if (full) { msg.S = packState(app.S); lastFull = now(); }
+  app.net.send(msg, { all: full || !!extra.busy || !isSynced(), via });
 }
+
+/** Подключились к серверу: сразу сообщаем о себе, чтобы друг нашёл игру без задержки. */
+export const announce = (link) => transmit(true, {}, link);
 
 function commit() {
   rev += 1;

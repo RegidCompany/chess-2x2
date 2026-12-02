@@ -1,5 +1,9 @@
 // Визуальные эффекты: осколки, всплывающий текст, тряска, конфетти, реакции.
 import { N, COLORS } from '../core/config.js';
+import { icon } from './icons.js';
+
+// общий характер движения: те же значения, что в css/base.css
+export const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -39,15 +43,20 @@ export function ring(layer, x, y, color, size = 3) {
   spawn(layer, 'ring', [
     { transform: 'translate(-50%,-50%) scale(0.3)', opacity: 1 },
     { transform: `translate(-50%,-50%) scale(${size})`, opacity: 0 },
-  ], { duration: 600, easing: 'ease-out' }, (el) => { at(el, x, y); el.style.borderColor = color; });
+  ], { duration: 600, easing: EASE }, (el) => { at(el, x, y); el.style.borderColor = color; });
 }
 
-export function floatText(layer, x, y, text, color = '#fff') {
+export function floatText(layer, x, y, text, color = '#fff', iconName = '') {
   spawn(layer, 'float', [
-    { transform: 'translate(-50%,-50%) scale(0.5)', opacity: 0 },
-    { transform: 'translate(-50%,-130%) scale(1.15)', opacity: 1, offset: 0.25 },
-    { transform: 'translate(-50%,-260%) scale(1)', opacity: 0 },
-  ], { duration: 1300, easing: 'ease-out' }, (el) => { at(el, x, y); el.textContent = text; el.style.color = color; });
+    { transform: 'translate(-50%,-50%) scale(0.6)', opacity: 0 },
+    { transform: 'translate(-50%,-130%) scale(1.1)', opacity: 1, offset: 0.25 },
+    { transform: 'translate(-50%,-250%) scale(1)', opacity: 0 },
+  ], { duration: 1300, easing: EASE }, (el) => {
+    at(el, x, y);
+    el.textContent = text;
+    el.style.color = color;
+    if (iconName) el.insertAdjacentHTML('afterbegin', icon(iconName));
+  });
 }
 
 export function shake(el, power = 1) {
@@ -77,7 +86,7 @@ export function floatEmote(emoji, name, mine) {
     { transform: 'translate(-50%,0) scale(.3)', opacity: 0 },
     { transform: 'translate(-50%,-60px) scale(1.25)', opacity: 1, offset: 0.2 },
     { transform: `translate(calc(-50% + ${drift}px),-240px) scale(1)`, opacity: 0 },
-  ], { duration: 2000, easing: 'ease-out' }, (el) => {
+  ], { duration: 2000, easing: EASE }, (el) => {
     const big = document.createElement('span');
     big.textContent = emoji;
     const who = document.createElement('small');

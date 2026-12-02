@@ -1,17 +1,18 @@
 // Точка входа: связывает модули между собой.
-import { VER, TURN, OWNER, HELLO_EVERY, COUNTDOWN } from './core/config.js';
+import { VER, TURN, OWNER, COUNTDOWN } from './core/config.js';
 import { app, local, session, now, randomId, shown, isOnline, isMyTurn, isRunning } from './store.js';
 import { createNet } from './net/net.js';
-import { restore, persist, onGuest, supervise, botStep } from './net/host.js';
-import { onHost, sendHello } from './net/guest.js';
+import { restore, persist, onGuest, supervise, botStep, announce } from './net/host.js';
+import { onHost, sendHello, helloTick } from './net/guest.js';
 import { installGradients } from './ui/pieces.js';
 import { createBoardView } from './ui/board-view.js';
 import { bindInput, clearSelection } from './ui/input.js';
 import { $ } from './ui/dom.js';
 import { renderHud, renderClock, dangerSet, buildSocialBar } from './ui/hud.js';
-import { bindLobby, renderLobby, showStart } from './ui/lobby.js';
+import { bindLobby, renderLobby, setupStart } from './ui/lobby.js';
 import { bindMenu } from './ui/menu.js';
 import { sfx } from './ui/audio.js';
+import { installIcons } from './ui/icons.js';
 
 // ---------- кто мы ----------
 const param = (new URLSearchParams(location.search).get('join') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -34,6 +35,7 @@ let lastPhase = '';
 app.render = () => {
   const s = shown();
   const inLobby = !!app.mode && (s.phase === 'lobby' || app.busy);
+  $('start').hidden = !!app.mode;
   $('lobby').hidden = !inLobby;
   $('main').hidden = !app.mode || inLobby;
   $('bar').hidden = !app.mode || inLobby;
@@ -63,44 +65,48 @@ function leave() {
 }
 
 installGradients();
+installIcons();
+document.body.dataset.me = app.me ? 'Y' : 'R'; // цвет игрока для подсветки
 app.view = createBoardView($('board'), { flip: app.me === 1, onIdle: () => app.render() });
-$('ver').textContent = VER;
-$('codeTxt').textContent = app.code || '—';
+for (const el of document.querySelectorAll('.ver')) el.textContent = VER;
 if (app.mode === 'host') {
   restore();
   app.S.names[0] = app.myName;
 }
+if (app.mode === 'guest') app.S.names = ['Хост', app.myName];
 buildSocialBar();
 bindInput($('board'));
-bindLobby(leave);
 bindMenu(leave);
+if (app.mode) bindLobby(leave);
+else setupStart();
 
 // ---------- связь ----------
 if (app.mode) {
-  if (typeof window.mqtt === 'undefined') {
-    app.warn = 'Не загрузилась библиотека связи. Обновите страницу.';
-  } else {
-    app.net = createNet({
-      code: app.code,
-      me: app.me,
-      ident: { sid: app.sid, inst: app.inst },
-      onMessage: app.mode === 'host' ? onGuest : onHost,
-      onChange: () => { if (app.mode === 'guest') sendHello(); app.render(); },
-    });
-  }
-} else showStart();
+  app.net = createNet({
+    code: app.code,
+    me: app.me,
+    ident: { sid: app.sid, inst: app.inst },
+    onMessage: app.mode === 'host' ? onGuest : onHost,
+    onChange: (link) => { // подключились к ещё одному серверу — сразу даём о себе знать
+      if (!app.net) return;
+      if (link) { if (app.mode === 'guest') sendHello(link); else announce(link); }
+      app.render();
+    },
+  });
+}
 
 // ---------- таймеры ----------
 let lastStatus = '';
 setInterval(() => {
   if (!app.mode) return;
   if (app.mode === 'host') supervise();
+  else helloTick();
   renderClock();
   const count = app.S.phase === 'countdown' ? Math.ceil((COUNTDOWN - (now() - app.turnAt)) / 1000) : 0;
-  const status = `${isOnline()}:${app.net?.count()}:${app.synced}:${count}`;
+  const waiting = Math.min(30, Math.floor((now() - app.since) / 4000)); // чтобы подсказки о связи обновлялись
+  const status = `${isOnline()}:${app.net?.count()}:${app.synced}:${count}:${isOnline() ? '' : waiting}:${!!app.pend && now() - app.pend.at > 1200}:${Math.floor(now() / 2000)}`;
   if (status !== lastStatus) { lastStatus = status; app.render(); }
 }, 200);
-setInterval(() => { if (app.mode === 'guest') sendHello(); }, HELLO_EVERY);
 
 // ---------- сворачивание, потеря сети, закрытие ----------
 let wakeLock = null;
@@ -114,12 +120,12 @@ async function keepAwake() {
 }
 function revive() {
   keepAwake();
-  app.net?.revive();
+  app.net?.wake();
   if (app.mode === 'guest') sendHello();
   app.render();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revive(); });
-addEventListener('online', revive);
+addEventListener('online', () => { app.net?.wake(true); revive(); }); // сменилась сеть
 addEventListener('pageshow', (e) => { if (e.persisted) revive(); });
 addEventListener('pagehide', () => {
   app.net?.send({ t: 'bye' });

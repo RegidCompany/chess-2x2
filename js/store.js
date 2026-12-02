@@ -32,6 +32,7 @@ export const app = {
   readyFor: null,      // друг: в каком лобби нажал «Готов»
   resignFor: null,     // друг: в какой партии нажал «Сдаться»
   warn: '',
+  since: Date.now(),   // когда открыли страницу (для подсказок о связи)
 
   sel: null,           // выбранная клетка
   targets: [],
