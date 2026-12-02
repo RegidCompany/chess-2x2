@@ -32,6 +32,7 @@ export function createBoardView(root, { flip, onIdle }) {
 
   const view = (r, c) => (flip ? [N - 1 - r, N - 1 - c] : [r, c]);
   const cells = new Map();   // "r,c" -> div
+  const cellOf = new WeakMap();
   const pieces = new Map();  // id -> { el, body, shadow, r, c, t, color }
   const bonuses = new Map(); // "r,c:type" -> div
 
@@ -52,6 +53,7 @@ export function createBoardView(root, { flip, onIdle }) {
     else {
       d.className = `cell ${(r + c) % 2 ? 'dark' : 'light'}`;
       cells.set(`${r},${c}`, d);
+      cellOf.set(d, [r, c]);
     }
     cellsEl.appendChild(d);
   }
@@ -66,8 +68,8 @@ export function createBoardView(root, { flip, onIdle }) {
   function addPiece(id, p, r, c) {
     const el = document.createElement('div');
     el.className = 'piece';
-    el.innerHTML = '<i class="shadow"></i><div class="body"></div>';
-    const rec = { el, shadow: el.firstChild, body: el.lastChild, r, c, t: p.t, color: p.c };
+    el.innerHTML = '<i class="shadow"></i><div class="up"><div class="body"></div></div>';
+    const rec = { el, shadow: el.firstChild, body: el.querySelector('.body'), r, c, t: p.t, color: p.c };
     rec.body.innerHTML = pieceSVG(p.t, p.c);
     el.style.transform = pos(r, c);
     piecesEl.appendChild(el);
@@ -104,7 +106,7 @@ export function createBoardView(root, { flip, onIdle }) {
       if (bonuses.has(key)) continue;
       const d = document.createElement('div');
       d.className = `bonus ${b.type}`;
-      d.innerHTML = `<span>${icon(b.type)}</span>`;
+      d.innerHTML = `<div class="up"><span>${icon(b.type)}</span></div>`;
       d.title = BONUS[b.type].name;
       d.style.transform = pos(b.r, b.c);
       bonusEl.appendChild(d);
@@ -413,7 +415,7 @@ export function createBoardView(root, { flip, onIdle }) {
         void ghost.offsetWidth;
         ghost.style.transition = '';
       }
-      ghost.innerHTML = `<div class="body">${pieceSVG(p.t, p.c)}</div>`;
+      ghost.innerHTML = `<div class="up"><div class="body">${pieceSVG(p.t, p.c)}</div></div>`;
       ghost.style.transform = pos(...info.over);
     },
 
@@ -424,6 +426,10 @@ export function createBoardView(root, { flip, onIdle }) {
     },
 
     cellAt(px, py) {
+      if (root.classList.contains('d3')) { // в 3D считаем по тому, какая клетка под пальцем
+        const el = document.elementFromPoint(px, py)?.closest?.('.cell');
+        return el ? cellOf.get(el) || null : null;
+      }
       const box = piecesEl.getBoundingClientRect();
       const vc = Math.floor(((px - box.left) / box.width) * N);
       const vr = Math.floor(((py - box.top) / box.height) * N);

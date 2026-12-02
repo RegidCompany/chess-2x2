@@ -1,5 +1,5 @@
 // Все настройки игры в одном месте.
-export const VER = 'v11';
+export const VER = 'v12';
 export const N = 14;
 export const ORDER = 'RNBQKBNR';
 

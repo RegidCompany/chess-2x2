@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="css/lobby.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/hud.css">
+<link rel="stylesheet" href="css/camera.css">
 <link rel="stylesheet" href="css/effects.css">
 <link rel="modulepreload" href="js/main.js">
 </head>
@@ -59,6 +60,13 @@
       <div id="board"></div>
       <div id="veil" hidden><div id="veilBig"></div><div id="veilText"></div><button id="vBtn" class="quiet"></button></div>
       <div id="toasts" aria-live="polite"></div>
+      <div id="cam">
+        <button class="icon" id="bRotL" data-icon="rotl" aria-label="Повернуть влево"></button>
+        <button class="icon" id="bRotR" data-icon="rotr" aria-label="Повернуть вправо"></button>
+        <button class="icon" id="bHome" data-icon="reset" aria-label="Вернуть камеру"></button>
+        <button class="icon" id="b3d" data-icon="cube" aria-label="Режим 3D" aria-pressed="false"></button>
+        <button class="icon" id="bFull" data-icon="expand" aria-label="Полный экран"></button>
+      </div>
     </div>
     <div id="status">
       <div class="st"><b id="stTitle"></b><span id="stSub"></span></div>

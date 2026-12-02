@@ -1,0 +1,46 @@
+/* Кнопки камеры, режим 3D и полный экран */
+#cam{position:absolute;right:6px;top:6px;z-index:14;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+#cam button{background:rgba(23,27,36,.82);backdrop-filter:blur(6px);min-height:40px;width:40px}
+#cam button.on{background:var(--tx);color:var(--ink)}
+#bRotL,#bRotR,#bHome{display:none}
+body.is3d #bRotL,body.is3d #bRotR,body.is3d #bHome{display:inline-flex}
+#cam .i{width:20px;height:20px}
+
+/* сцена */
+#stage.d3{perspective:calc(var(--bs)*2.4);perspective-origin:50% 40%;touch-action:none;background:radial-gradient(70% 60% at 50% 55%,#1c2230,var(--bg) 100%);border-radius:var(--r);overflow:hidden}
+#board{--yaw:0deg;--tilt:0deg}
+#board.d3{transform-style:preserve-3d;will-change:transform;cursor:grab}
+#board.d3 :is(.pieces,.marks,.bonuses,.piece,.bonus,.ghost,.slab,.slab u){transform-style:preserve-3d}
+#board.d3 .shadow{transform:translateZ(.5px)}
+.slab{display:none}
+#board.d3 .slab{display:block}
+.slab u{position:absolute;inset:0;text-decoration:none}
+.slab i{position:absolute;border-radius:6px;background:hsl(26 32% calc(30% - var(--k)*1.4%))}
+.slab i:first-child{inset:0 calc(100%*3/14)}
+.slab i:last-child{inset:calc(100%*3/14) 0}
+
+/* фигуры и бонусы встают над доской и смотрят в экран */
+.up{position:absolute;inset:0;transform-origin:50% 88%}
+#board.d3 .up{transform:rotateZ(calc(var(--yaw)*-1)) rotateX(calc(var(--tilt)*-1));scale:1.22}
+#board.d3 .piece svg{filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+
+/* полный экран: доска на весь экран, остальное поверх */
+body.full{padding:0;overflow:hidden}
+body.full #app{--bs:min(100vw,calc(var(--vh)*100));width:100%;max-width:none;min-width:0;gap:0}
+body.full .top{position:fixed;left:0;right:0;top:0;z-index:30;padding:8px 12px;pointer-events:none}
+body.full .top>*{pointer-events:auto}
+body.full .brand{display:none}
+body.full #bar{margin-left:auto}
+body.full #main{position:fixed;inset:0;display:block;height:auto}
+body.full #stage{position:absolute;inset:0;justify-self:stretch;width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:0}
+body.full #turns{position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:20;width:min(420px,calc(100vw - 140px));margin:0;pointer-events:none;grid-template-columns:repeat(4,auto)}
+body.full #status{position:fixed;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));z-index:20;background:rgba(23,27,36,.88);backdrop-filter:blur(8px);max-width:520px;margin:0 auto}
+body.full #social{position:fixed;right:8px;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 74px);z-index:20}
+body.full #cam{top:max(56px,env(safe-area-inset-top))}
+@media(orientation:landscape) and (max-height:600px){
+  body.full #status{right:auto;width:300px;margin:0}
+  body.full #turns{grid-template-columns:repeat(4,auto)}
+  body.full #social{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 74px)}
+}
+body.is3d #cam{top:auto;bottom:6px;flex-direction:row}
+body.full #cam{top:max(56px,env(safe-area-inset-top));bottom:auto;flex-direction:column}

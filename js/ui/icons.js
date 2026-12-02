@@ -10,6 +10,12 @@ const PATHS = {
   shield: '<path d="M12 3l7 3v5.500c0 4.500-3 8-7 9.500-4-1.500-7-5-7-9.500V6z"/>',
   freeze: '<path d="M12 3v18M4.200 7.500l15.600 9M4.200 16.500l15.600-9M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
   time: '<circle cx="12" cy="13.500" r="7.500"/><path d="M12 10v3.500l2.500 2M9.500 2.500h5"/>',
+  cube: '<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M4 7.500l8 4.500 8-4.500M12 12v9"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+  rotl: '<path d="M4 12a8 8 0 1 0 3-6.200M4 4v4h4"/>',
+  rotr: '<path d="M20 12a8 8 0 1 1-3-6.200M20 4v4h-4"/>',
+  reset: '<circle cx="12" cy="12" r="8"/><path d="M12 8l2.500 4-2.500 4-2.500-4z"/>',
 };
 
 export const icon = (name) =>

@@ -7,6 +7,7 @@ import { onHost, sendHello, helloTick } from './net/guest.js';
 import { installGradients } from './ui/pieces.js';
 import { createBoardView } from './ui/board-view.js';
 import { bindInput, clearSelection } from './ui/input.js';
+import { bindCamera } from './ui/camera.js';
 import { $ } from './ui/dom.js';
 import { renderHud, renderClock, dangerSet, buildSocialBar } from './ui/hud.js';
 import { bindLobby, renderLobby, setupStart } from './ui/lobby.js';
@@ -76,6 +77,7 @@ if (app.mode === 'host') {
 if (app.mode === 'guest') app.S.names = ['Хост', app.myName];
 buildSocialBar();
 bindInput($('board'));
+bindCamera();
 bindMenu(leave);
 if (app.mode) bindLobby(leave);
 else setupStart();

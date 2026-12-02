@@ -6,6 +6,7 @@ import { hostMove } from '../net/host.js';
 import { guestMove } from '../net/guest.js';
 import { shareSelection, sendPing } from '../net/social.js';
 import { setPingMode } from './hud.js';
+import { cam } from './camera.js';
 
 const same = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
 const isTarget = (sq) => !!sq && app.targets.some((t) => t.r === sq[0] && t.c === sq[1]);
@@ -51,23 +52,35 @@ export function bindInput(root) {
     if (sq && e.pointerType !== 'touch') sendPing(...sq);
   });
 
-  root.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !e.isPrimary) return;
-    const sq = app.view.cellAt(e.clientX, e.clientY);
-    if (!sq) return;
-    if (app.pingMode) { sendPing(...sq); setPingMode(false); return; }
-    if (!isMyTurn()) return;
-    if (app.sel && isTarget(sq)) { makeMove(sq); return; }
+  /** Нажатие на клетку: выбрать фигуру, сходить, поставить метку. Возвращает true, если фигуру взяли. */
+  function tap(sq, e, hold) {
+    if (app.pingMode) { sendPing(...sq); setPingMode(false); return false; }
+    if (!isMyTurn()) return false;
+    if (app.sel && isTarget(sq)) { makeMove(sq); return false; }
+    let picked = false;
     if (mine(sq)) {
-      press = { sq, x: e.clientX, y: e.clientY, drag: false, again: same(app.sel, sq) };
-      root.setPointerCapture(e.pointerId);
-      select(sq);
+      if (hold) {
+        press = { sq, x: e.clientX, y: e.clientY, drag: false, again: same(app.sel, sq) };
+        root.setPointerCapture(e.pointerId);
+      } else if (same(app.sel, sq)) clearSelection(); else { select(sq); picked = true; }
+      if (hold) select(sq);
     } else clearSelection();
     shareSelection();
     app.render();
+    return picked;
+  }
+
+  // в 3D экран крутят пальцем, поэтому действие выполняется при отпускании, если палец не двигался
+  let touch = null;
+  root.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    if (cam.on) { touch = { x: e.clientX, y: e.clientY }; return; }
+    const sq = app.view.cellAt(e.clientX, e.clientY);
+    if (sq) tap(sq, e, true);
   });
 
   root.addEventListener('pointermove', (e) => {
+    if (cam.on) return;
     if (!app.sel || !isMyTurn()) return;
     const over = app.view.cellAt(e.clientX, e.clientY);
     if (press) {
@@ -79,6 +92,14 @@ export function bindInput(root) {
   });
 
   root.addEventListener('pointerup', (e) => {
+    if (cam.on) {
+      const t = touch;
+      touch = null;
+      if (!t || cam.dragged || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8) return;
+      const sq = app.view.cellAt(e.clientX, e.clientY);
+      if (sq) tap(sq, e, false);
+      return;
+    }
     if (!press) return;
     const { sq, drag, again } = press;
     press = null;
@@ -93,6 +114,7 @@ export function bindInput(root) {
   });
 
   root.addEventListener('pointercancel', () => {
+    touch = null;
     app.view.endDrag(false);
     press = null;
   });
