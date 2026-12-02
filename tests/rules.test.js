@@ -109,14 +109,16 @@ test('нормальный бот забирает короля, когда мо
   assert.deepEqual(pickMove(s, 'B', () => 0), [[13, 3], [13, 7]]);
 });
 
-for (const level of [0, 1, 2]) {
+for (const level of [0, 1, 2, 3]) {
   test(`боты уровня ${level} играют партию без ошибок`, () => {
     let seed = 7 + level;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const s = createState(rnd);
     Object.assign(s, { phase: 'play', level });
-    for (let i = 0; i < 500 && s.winner === null; i++) {
-      const mv = pickMove(s, TURN[s.turn], rnd);
+    for (let i = 0; i < (level === 3 ? 80 : 500) && s.winner === null; i++) {
+      const before = JSON.stringify(s.b);
+      const mv = pickMove(s, TURN[s.turn], rnd, level === 3 ? 20 : undefined);
+      assert.equal(JSON.stringify(s.b), before, 'поиск не должен менять доску');
       assert.ok(mv, 'бот должен найти ход');
       assert.ok(applyMove(s, mv[0], mv[1]), 'ход бота должен быть допустимым');
       spawnBonus(s, rnd);
@@ -124,3 +126,14 @@ for (const level of [0, 1, 2]) {
     }
   });
 }
+
+test('эксперт забирает короля и не подставляет ферзя под бой', () => {
+  const s = setup([...kings, [13, 3, 'B', 'R']], { turn: 1, level: 3 });
+  s.b[13][7] = { id: 1, c: 'R', t: 'K' };
+  assert.deepEqual(pickMove(s, 'B', () => 0, 50), [[13, 3], [13, 7]]);
+
+  // ферзь синих может взять пешку, но на этой клетке его заберёт жёлтая пешка
+  const t = setup([...kings, [6, 3, 'B', 'Q'], [6, 5, 'R', 'P'], [5, 4, 'Y', 'P']], { turn: 1, level: 3 });
+  const mv = pickMove(t, 'B', () => 0, 100);
+  assert.ok(!(mv[1][0] === 6 && mv[1][1] === 5), 'ферзь не берёт защищённую пешку');
+});

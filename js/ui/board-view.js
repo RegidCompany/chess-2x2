@@ -426,7 +426,17 @@ export function createBoardView(root, { flip, onIdle }) {
     },
 
     cellAt(px, py) {
-      if (root.classList.contains('d3')) { // в 3D считаем по тому, какая клетка под пальцем
+      if (root.classList.contains('d3')) { // в 3D нажатие по фигуре выбирает её, а не клетку за ней
+        let hit = null;
+        for (const rec of pieces.values()) {
+          const q = rec.body.getBoundingClientRect();
+          if (px < q.left || px > q.right || py < q.top || py > q.bottom) continue;
+          const base = rec.shadow.getBoundingClientRect();
+          const d = Math.hypot(px - (q.left + q.right) / 2, py - (q.top + q.bottom) / 2);
+          // из перекрывающихся берём ту, что стоит ближе к зрителю (ниже на экране)
+          if (!hit || base.bottom > hit.bottom + 2 || (Math.abs(base.bottom - hit.bottom) <= 2 && d < hit.d)) hit = { rec, bottom: base.bottom, d };
+        }
+        if (hit) return [hit.rec.r, hit.rec.c];
         const el = document.elementFromPoint(px, py)?.closest?.('.cell');
         return el ? cellOf.get(el) || null : null;
       }

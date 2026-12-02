@@ -15,6 +15,7 @@ const PATHS = {
   shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   rotl: '<path d="M4 12a8 8 0 1 0 3-6.200M4 4v4h4"/>',
   rotr: '<path d="M20 12a8 8 0 1 1-3-6.200M20 4v4h-4"/>',
+  top: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/>',
   reset: '<circle cx="12" cy="12" r="8"/><path d="M12 8l2.500 4-2.500 4-2.500-4z"/>',
 };
 

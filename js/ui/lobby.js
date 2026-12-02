@@ -8,7 +8,7 @@ import { connAdvice } from './hud.js';
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TIMES = [[0, '∞'], [180, '3'], [300, '5'], [600, '10'], [900, '15'], [1800, '30']];
-const LEVELS = [[0, 'Лёгкие'], [1, 'Обычные'], [2, 'Сложные']];
+const LEVELS = [[0, 'Лёгкие'], [1, 'Обычные'], [2, 'Сложные'], [3, 'Эксперты']];
 
 const cleanCode = (v) => {
   const m = String(v).match(/join=([A-Za-z0-9]+)/); // можно вставить и всю ссылку
