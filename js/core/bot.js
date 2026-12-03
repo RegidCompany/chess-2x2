@@ -1,6 +1,7 @@
 // Боты. Четыре уровня: 0 лёгкий, 1 нормальный, 2 сложный, 3 эксперт (считает ходы вперёд).
 import { N, TEAM, TURN, VAL } from './config.js';
-import { moves, attacks, isPromotion } from './rules.js';
+import { moves, attacks, isPromotion, targets, inside } from './rules.js';
+import { HP, DAMAGE, WEAPON, bombReady } from './war.js';
 
 const LEVELS = [
   { noise: 4, care: 0.3 },
@@ -9,6 +10,7 @@ const LEVELS = [
 ];
 
 export function pickMove(s, color, rnd = Math.random, budget = 300) {
+  if (s.mode === 'war') return warMove(s, color, rnd);
   if (s.level === 3) return searchMove(s, color, rnd, budget);
   return heuristicMove(s, color, rnd);
 }
@@ -220,4 +222,70 @@ function searchMove(s, color, rnd, budget) {
     root.splice(0, root.length, ...scored.map((x) => x[0]));
   }
   return [[best.r, best.c], [best.y, best.x]];
+}
+
+// ---------- «Бой» ----------
+// Боты оценивают каждое действие: сколько ХП (с поправкой на цену фигуры) они снимут у соперников,
+// сколько потеряют своих, не попадут ли под удар, и стоит ли бросить бомбу.
+const WAR_NOISE = [3, 0.8, 0.25, 0.1];
+
+function warMove(s, color, rnd) {
+  const team = TEAM[color], b = s.b, lv = Math.min(3, Math.max(0, s.level | 0));
+  const noise = WAR_NOISE[lv], care = lv === 0 ? 0.2 : 1;
+  const foe = attacks(b, 1 - team);
+  const worth = (q, dmg) => (q.t === 'K' ? 60 : VAL[q.t]) * Math.min(dmg, q.h || HP[q.t]) / HP[q.t] +
+    ((q.h || HP[q.t]) <= dmg && !q.s ? (q.t === 'K' ? 1000 : VAL[q.t] * 0.5) : 0);
+  const hitValue = (y, x, dmg) => {
+    const q = b[y]?.[x];
+    if (!q) return 0;
+    if (q.s) return 0.3 * (TEAM[q.c] === team ? -1 : 1);
+    return (TEAM[q.c] === team ? -1.4 : 1) * worth(q, dmg);
+  };
+  const kings = [];
+  b.forEach((row, r) => row.forEach((p, c) => { if (p && p.t === 'K' && TEAM[p.c] !== team) kings.push([r, c]); }));
+  const near = (y, x) => Math.min(...kings.map(([r, c]) => Math.abs(r - y) + Math.abs(c - x)), 99);
+
+  let best = null, top = -Infinity;
+  const consider = (act, score) => {
+    score += rnd() * noise;
+    if (score > top) { top = score; best = act; }
+  };
+  b.forEach((row, r) => row.forEach((p, c) => {
+    if (!p || p.c !== color) return;
+    for (const t of targets(s, r, c)) {
+      const q = b[t.r][t.c];
+      let score = 0;
+      if (q && t.kind === 's') {
+        const bz = WEAPON[p.t] === 'bazooka';
+        score = hitValue(t.r, t.c, bz ? DAMAGE.bazooka : DAMAGE.pistol) * 1.2;
+        if (bz) for (let y = t.r - 1; y <= t.r + 1; y++) for (let x = t.c - 1; x <= t.c + 1; x++) {
+          if ((y !== t.r || x !== t.c) && inside(y, x)) score += hitValue(y, x, DAMAGE.splash);
+        }
+        if (bz) score -= 0.4; // базука перезаряжается долго
+      } else {
+        if (q) {
+          const dmg = WEAPON[p.t] === 'knife' ? DAMAGE.knife : DAMAGE.melee + 1;
+          score = hitValue(t.r, t.c, dmg) * 1.1;
+          if (!(q.h <= dmg) || q.s) score -= 0.2; // остались на месте под ответом
+        }
+        const exposed = foe.has(t.r * N + t.c) && !(q && !q.s && q.h <= DAMAGE.knife);
+        if (exposed) score -= VAL[p.t] * 0.45 * care;
+        if (foe.has(r * N + c)) score += VAL[p.t] * 0.3 * care; // уходим из-под удара
+        score += (near(r, c) - near(t.r, t.c)) * 0.05;
+        if (isPromotion(p, t.r, t.c)) score += 6;
+        if (s.bonuses.some((z) => z.r === t.r && z.c === t.c)) score += 1;
+        if (p.t === 'K') score -= 0.3;
+      }
+      consider([[r, c], [t.r, t.c]], score);
+    }
+  }));
+  if (bombReady(s, color) && lv > 0) {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (!inside(y, x) || s.bombs.some((z) => z.r === y && z.c === x)) continue;
+      let score = hitValue(y, x, DAMAGE.bomb);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dy || dx) score += hitValue(y + dy, x + dx, DAMAGE.blast);
+      consider([null, [y, x]], score * 0.55 - 0.8); // фигуры успеют уйти, поэтому осторожнее
+    }
+  }
+  return best;
 }

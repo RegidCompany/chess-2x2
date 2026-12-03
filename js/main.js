@@ -8,6 +8,7 @@ import { installGradients } from './ui/pieces.js';
 import { createBoardView } from './ui/board-view.js';
 import { bindInput, clearSelection } from './ui/input.js';
 import { bindCamera } from './ui/camera.js';
+import { toast } from './ui/effects.js';
 import { $ } from './ui/dom.js';
 import { renderHud, renderClock, dangerSet, buildSocialBar } from './ui/hud.js';
 import { bindLobby, renderLobby, setupStart } from './ui/lobby.js';
@@ -33,7 +34,7 @@ let dangerKey = '';
 let danger = { out: new Set(), king: false };
 let lastPhase = '';
 
-app.render = () => {
+function draw() {
   const s = shown();
   const inLobby = !!app.mode && (s.phase === 'lobby' || app.busy);
   $('start').hidden = !!app.mode;
@@ -54,6 +55,9 @@ app.render = () => {
   const friendTurn = p && isRunning(s) && p.gid === s.gid && p.n === s.n && OWNER[TURN[s.turn]] === 1 - app.me;
   app.view.partner(friendTurn ? p : null, friendTurn ? TURN[s.turn] : '');
   renderHud(idle && danger.king);
+}
+app.render = () => {
+  try { draw(); } catch (e) { fault(e); }
 };
 
 /** Выйти на стартовый экран, предупредив напарника. */
@@ -96,6 +100,17 @@ if (app.mode) {
     },
   });
 }
+
+// ---------- сбои: игра не должна ломаться из-за одной ошибки ----------
+let lastFault = 0;
+function fault(e) {
+  console.error(e);
+  if (Date.now() - lastFault < 4000) return;
+  lastFault = Date.now();
+  try { toast('Небольшой сбой, продолжаем'); app.render(); } catch { /* интерфейс уже перерисуется по таймеру */ }
+}
+addEventListener('error', (e) => fault(e.error || e.message));
+addEventListener('unhandledrejection', (e) => fault(e.reason));
 
 // ---------- таймеры ----------
 let lastStatus = '';

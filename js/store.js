@@ -38,6 +38,7 @@ export const app = {
   targets: [],
   partner: null,       // что сейчас выбирает напарник
   pingMode: false,
+  bombMode: false,
   settings: {
     snd: local.get('c2x2.snd') !== '0',
     hints: local.get('c2x2.hints') !== '0',

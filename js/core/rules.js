@@ -3,6 +3,9 @@ import {
   N, ORDER, TURN, TEAM, DIR, BONUS, BONUS_EVERY, MAX_BONUSES,
   TIME_BONUS, TIME_PENALTY, LOG_SIZE,
 } from './config.js';
+import {
+  HP, WEAPON, DAMAGE, RELOAD, BOMB_FUSE, BOMB_EVERY, kindOf, canFire, newWar, strike, splash, tickBombs, cooldown,
+} from './war.js';
 
 const KNIGHT = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
 const STRAIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -15,7 +18,7 @@ export const inside = (r, c) =>
 export const isSquare = (a) =>
   Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]) && inside(a[0], a[1]);
 
-export function createState(rnd = Math.random) {
+export function createState(rnd = Math.random, mode = 'classic') {
   const b = Array.from({ length: N }, () => Array(N).fill(null));
   let id = 0;
   const put = (r, c, color, t) => { b[r][c] = { id: ++id, c: color, t }; };
@@ -26,8 +29,8 @@ export function createState(rnd = Math.random) {
     put(a, 0, 'B', t);  put(a, 1, 'B', 'P');
     put(z, 13, 'G', t); put(z, 12, 'G', 'P');
   }
-  return {
-    gid: Math.floor(rnd() * 1e9), b, turn: 0, n: 0,
+  const state = {
+    gid: Math.floor(rnd() * 1e9), b, turn: 0, n: 0, mode: 'classic',
     winner: null, reason: '',
     phase: 'lobby',   // lobby → countdown → play
     seat: '',         // кто из гостей занял место напарника
@@ -37,6 +40,8 @@ export function createState(rnd = Math.random) {
     names: ['Игрок 1', 'Игрок 2'], limit: 600, clock: [600000, 600000], level: 1,
     bonusOn: true, bonuses: [], frozen: {}, lost: [[], []], log: [],
   };
+  if (mode === 'war') newWar(state);
+  return state;
 }
 
 /** Все допустимые ходы фигуры: [[r, c], ...]. */
@@ -113,25 +118,61 @@ export const isPromotion = (p, r, c) => p.t === 'P' &&
   ((p.c === 'R' && r === 3) || (p.c === 'Y' && r === 10) ||
    (p.c === 'B' && c === 10) || (p.c === 'G' && c === 3));
 
+/** Ходы фигуры с учётом режима: в «Бое» базука может быть не заряжена. kind: m — ход или удар вплотную, s — выстрел. */
+export function targets(s, r, c) {
+  const p = s.b[r][c];
+  if (!p) return [];
+  const out = [];
+  for (const [y, x] of moves(s.b, r, c)) {
+    const q = s.b[y][x];
+    const kind = s.mode === 'war' && q ? kindOf(p, [r, c], [y, x]) : 'm';
+    if (kind === 's' && !canFire(p) && WEAPON[p.t] === 'bazooka') continue;
+    out.push({ r: y, c: x, kind, hit: !!q });
+  }
+  return out;
+}
+
 /**
  * Делает ход. Возвращает «событие» (по нему все игроки рисуют анимацию)
- * или null, если ход недопустим.
+ * или null, если ход недопустим. В режиме «Бой» from = null означает бросок бомбы в клетку to.
  */
 export function applyMove(s, from, to) {
-  if (s.winner !== null || !isSquare(from) || !isSquare(to)) return null;
+  if (s.winner !== null || !isSquare(to)) return null;
+  if (from === null) return s.mode === 'war' ? applyBomb(s, to) : null;
+  if (!isSquare(from)) return null;
   const [r1, c1] = from, [r2, c2] = to;
   const p = s.b[r1][c1];
   if (!p || p.c !== TURN[s.turn]) return null;
-  if (!moves(s.b, r1, c1).some((m) => m[0] === r2 && m[1] === c2)) return null;
+  if (!targets(s, r1, c1).some((m) => m.r === r2 && m.c === c2)) return null;
 
   const q = s.b[r2][c2];
+  const war = s.mode === 'war';
   s.n += 1;
   const ev = {
     n: s.n, c: p.c, id: p.id, t: p.t, from: [r1, c1], to: [r2, c2],
     cap: null, blocked: false, promo: false, bonus: null, frozen: null, skipped: [],
   };
+  if (war) Object.assign(ev, { k: 'm', hits: [], boom: [] });
 
-  if (q && q.s) {          // щит принимает удар, атакующий остаётся на месте
+  if (war && q) {
+    if (kindOf(p, from, to) === 's') {      // выстрел: стрелок остаётся на месте
+      const bazooka = WEAPON[p.t] === 'bazooka';
+      ev.k = 's';
+      ev.w = WEAPON[p.t];
+      strike(s, r2, c2, bazooka ? DAMAGE.bazooka : DAMAGE.pistol, ev.hits);
+      if (bazooka) { splash(s, r2, c2, DAMAGE.splash, ev.hits); p.rl = RELOAD; }
+      ev.blocked = true;
+    } else {                                // удар вплотную: если цель убита, занимаем её клетку
+      const hit = strike(s, r2, c2, WEAPON[p.t] === 'knife' ? DAMAGE.knife : DAMAGE.melee + 1, ev.hits);
+      if (hit.dead) {
+        ev.cap = { id: q.id, c: q.c, t: q.t };
+        s.b[r2][c2] = p;
+        s.b[r1][c1] = null;
+        if (isPromotion(p, r2, c2)) { p.t = 'Q'; p.h = HP.Q; ev.promo = true; }
+        if (s.winner === null) takeBonus(s, p, r2, c2, ev);
+      } else ev.blocked = true;
+    }
+  } else if (q && q.s) {   // щит принимает удар, атакующий остаётся на месте
     delete q.s;
     ev.blocked = true;
   } else {
@@ -142,8 +183,32 @@ export function applyMove(s, from, to) {
       s.lost[TEAM[q.c]].push(q.t);
       if (q.t === 'K') { s.winner = TEAM[p.c]; s.reason = 'king'; }
     }
-    if (isPromotion(p, r2, c2)) { p.t = 'Q'; ev.promo = true; }
+    if (isPromotion(p, r2, c2)) { p.t = 'Q'; ev.promo = true; if (war) p.h = HP.Q; }
     if (s.winner === null) takeBonus(s, p, r2, c2, ev);
+  }
+  return endPly(s, ev, p.c);
+}
+
+/** Бросок бомбы: ложится в клетку и взрывается через BOMB_FUSE ходов. */
+function applyBomb(s, to) {
+  const color = TURN[s.turn];
+  if (s.bk[color] > 0 || s.bombs.some((b) => b.r === to[0] && b.c === to[1])) return null;
+  s.n += 1;
+  const ev = {
+    n: s.n, c: color, id: 0, t: 'B', from: null, to: [to[0], to[1]],
+    cap: null, blocked: true, promo: false, bonus: null, frozen: null, skipped: [],
+    k: 'b', hits: [], boom: [],
+  };
+  s.bombs.push({ r: to[0], c: to[1], f: BOMB_FUSE + 1, by: color }); // первый тик сразу после броска
+  s.bk[color] = BOMB_EVERY + 1;
+  return endPly(s, ev, color);
+}
+
+/** Конец хода: взрывы, перезарядка, передача хода, журнал. */
+function endPly(s, ev, color) {
+  if (s.mode === 'war') {
+    ev.boom = tickBombs(s);
+    cooldown(s, color);
   }
   if (s.winner === null) advanceTurn(s, ev);
   s.log.push(ev);
@@ -199,7 +264,7 @@ export function isValidState(s) {
   const piece = (p) => p === null ||
     (p && Number.isInteger(p.id) && TURN.includes(p.c) && 'PNBRQK'.includes(p.t) && p.t.length === 1);
   const event = (e) => e && Number.isInteger(e.n) && Number.isInteger(e.id) && TURN.includes(e.c) &&
-    isSquare(e.from) && isSquare(e.to) && (e.cap === null || (piece(e.cap) && e.cap)) &&
+    (e.from === null || isSquare(e.from)) && isSquare(e.to) && (e.cap === null || (piece(e.cap) && e.cap)) &&
     (e.bonus === null || Object.hasOwn(BONUS, e.bonus)) &&
     Array.isArray(e.skipped) && e.skipped.every((k) => TURN.includes(k.c));
   try {
@@ -213,8 +278,15 @@ export function isValidState(s) {
       Array.isArray(s.bonuses) && s.bonuses.every((x) => isSquare([x.r, x.c]) && Object.hasOwn(BONUS, x.type)) &&
       !!s.frozen && Array.isArray(s.lost) && s.lost.length === 2 &&
       s.lost.every((l) => Array.isArray(l) && l.every((t) => typeof t === 'string' && 'PNBRQK'.includes(t))) &&
+      (s.mode === undefined || s.mode === 'classic' || (s.mode === 'war' && validWar(s))) &&
       Array.isArray(s.log) && s.log.every(event);
   } catch {
     return false;
   }
+}
+
+function validWar(s) {
+  return Array.isArray(s.bombs) && s.bombs.every((b) => isSquare([b.r, b.c]) && Number.isInteger(b.f) && TURN.includes(b.by)) &&
+    !!s.bk && TURN.every((c) => Number.isInteger(s.bk[c])) &&
+    s.b.every((row) => row.every((p) => !p || (Number.isInteger(p.h) && p.h > 0 && p.h <= 10)));
 }

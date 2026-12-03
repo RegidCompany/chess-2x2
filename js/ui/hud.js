@@ -1,7 +1,7 @@
 // Игровой экран: очередь ходов, строка состояния, связь, пауза, итог партии.
 import { TURN, TEAM, OWNER, VAL, EMOTES, COUNTDOWN, VER } from '../core/config.js';
 import { attacks } from '../core/rules.js';
-import { app, now, shown, isOnline, isPlaying, isRunning, timeLeft } from '../store.js';
+import { app, now, shown, isOnline, isPlaying, isRunning, timeLeft, isMyTurn } from '../store.js';
 import { $, esc, setHTML } from './dom.js';
 import { sendEmote } from '../net/social.js';
 import { pieceSVG } from './pieces.js';
@@ -181,6 +181,13 @@ export function renderHud(kingInDanger) {
   const live = isRunning(s) && isOnline();
   $('bPing').disabled = $('bEmo').disabled = !live;
   if (!live) { showEmotes(false); setPingMode(false); }
+  const war = s.mode === 'war';
+  const color = 'RBYG'[s.turn], cool = s.bk?.[color] ?? 0;
+  const mineTurn = live && isMyTurn() && !app.pend;
+  $('bBomb').hidden = !war;
+  $('bBomb').disabled = !war || !mineTurn || cool > 0;
+  $('bBomb').dataset.cool = war && cool > 0 && mineTurn ? cool : '';
+  if (!war || $('bBomb').disabled) setBombMode(false);
 
   // «ваш ход» объявляем, когда доиграла анимация
   const idle = app.view.idle();
@@ -194,7 +201,14 @@ export function renderHud(kingInDanger) {
 }
 
 // ---------- метки и реакции ----------
+export function setBombMode(on) {
+  app.bombMode = on;
+  $('bBomb').classList.toggle('on', on);
+  $('board').classList.toggle('bombing', on);
+}
+
 export function setPingMode(on) {
+  if (on) setBombMode(false);
   app.pingMode = on;
   $('bPing').classList.toggle('on', on);
   $('board').classList.toggle('pinging', on);
@@ -215,6 +229,11 @@ export function buildSocialBar() {
   });
   $('bEmo').onclick = () => showEmotes($('emotes').hidden);
   addEventListener('pointerdown', (e) => { if (!e.target.closest('#social')) showEmotes(false); });
+  $('bBomb').onclick = () => {
+    if ($('bBomb').disabled) return;
+    setBombMode(!app.bombMode);
+    if (app.bombMode) { setPingMode(false); app.sel = null; app.targets = []; app.render(); toast('Нажмите на клетку, куда бросить бомбу'); }
+  };
   $('bPing').onclick = () => {
     setPingMode(!app.pingMode);
     if (app.pingMode) toast('Нажмите на клетку, чтобы показать её напарнику');

@@ -1,11 +1,11 @@
 // Управление: нажатие, перетаскивание, метки.
 import { TEAM } from '../core/config.js';
-import { moves, attacks } from '../core/rules.js';
+import { targets as actionTargets, attacks } from '../core/rules.js';
 import { app, isMyTurn } from '../store.js';
 import { hostMove } from '../net/host.js';
 import { guestMove } from '../net/guest.js';
 import { shareSelection, sendPing } from '../net/social.js';
-import { setPingMode } from './hud.js';
+import { setPingMode, setBombMode } from './hud.js';
 import { cam } from './camera.js';
 
 const same = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
@@ -19,20 +19,19 @@ export function clearSelection() {
 function select(sq) {
   const b = app.S.b, [r, c] = sq, p = b[r][c];
   app.sel = sq;
-  app.targets = moves(b, r, c).map(([y, x]) => {
+  app.targets = actionTargets(app.S, r, c).map(({ r: y, c: x, kind }) => {
     const q = b[y][x];
     let risk = false;
-    if (app.settings.hints && !q?.s) { // пробуем ход и смотрим, побьют ли там фигуру
+    if (kind === 'm' && app.settings.hints && !q?.s) { // пробуем ход и смотрим, побьют ли там фигуру
       b[y][x] = p; b[r][c] = null;
       risk = attacks(b, 1 - TEAM[p.c]).has(y * b.length + x);
       b[r][c] = p; b[y][x] = q;
     }
-    return { r: y, c: x, capture: !!q, risk };
+    return { r: y, c: x, capture: !!q, shot: kind === 's', risk };
   });
 }
 
-function makeMove(to) {
-  const from = app.sel;
+function makeMove(to, from = app.sel) {
   clearSelection();
   shareSelection();
   if (app.me === 0) hostMove(from, to);
@@ -56,6 +55,7 @@ export function bindInput(root) {
   function tap(sq, e, hold) {
     if (app.pingMode) { sendPing(...sq); setPingMode(false); return false; }
     if (!isMyTurn()) return false;
+    if (app.bombMode) { setBombMode(false); clearSelection(); makeMove(sq, null); app.render(); return false; }
     if (app.sel && isTarget(sq)) { makeMove(sq); return false; }
     let picked = false;
     if (mine(sq)) {

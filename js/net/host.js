@@ -8,7 +8,7 @@
 //  • без напарника партия не начинается, а при обрыве встаёт на паузу.
 import { VER, TURN, TEAM, OWNER, BOT_PAUSE, COUNTDOWN, HELLO_EVERY, OFFLINE_AFTER } from '../core/config.js';
 import { createState, applyMove, spawnBonus, isValidState, isSquare } from '../core/rules.js';
-import { pickMove } from '../core/bot.js';
+import { pickAsync } from '../core/bot-async.js';
 import { packState } from './wire.js';
 import { app, local, now, isOnline, isPlaying, isRunning, timeLeft } from '../store.js';
 import { receiveSocial } from './social.js';
@@ -81,8 +81,8 @@ function commit() {
 
 // ---------- лобби и старт ----------
 function freshMatch(phase) {
-  const { names, seat, limit, level, bonusOn, ready } = app.S;
-  app.S = createState();
+  const { names, seat, limit, level, bonusOn, ready, mode } = app.S;
+  app.S = createState(Math.random, mode);
   Object.assign(app.S, { names, seat, limit, level, bonusOn, clock: [limit * 1000, limit * 1000], phase });
   app.S.ready = phase === 'countdown' && ready;
   app.sel = null;
@@ -101,8 +101,12 @@ export function startGame() {
 
 export const toLobby = () => freshMatch('lobby');
 
-export function setOptions({ limit, level, bonusOn }) {
+export function setOptions({ limit, level, bonusOn, mode }) {
   if (app.S.phase !== 'lobby') return;
+  if (mode && mode !== (app.S.mode || 'classic')) { // режим меняет расстановку: собираем новую партию
+    const { names, seat, ready, phase } = app.S;
+    app.S = Object.assign(createState(Math.random, mode), { names, seat, ready, phase });
+  }
   Object.assign(app.S, { limit, level, bonusOn, clock: [limit * 1000, limit * 1000] });
   commit();
 }
@@ -146,11 +150,13 @@ export function botStep(wait) {
   const { gid, n } = s;
   // ждём, пока доиграет анимация предыдущего хода
   const delay = wait ?? app.view.busyFor() + BOT_PAUSE[0] + Math.random() * (BOT_PAUSE[1] - BOT_PAUSE[0]);
-  botTimer = setTimeout(() => {
+  botTimer = setTimeout(async () => {
     if (app.S.gid !== gid || app.S.n !== n || !isRunning()) return;
     if (!isOnline() || !isSynced()) { botStep(200); return; } // друг ещё не получил прошлый ход
-    const mv = pickMove(app.S, TURN[app.S.turn]);
-    if (mv) move(mv[0], mv[1]);
+    const snapshot = structuredClone(app.S);
+    const mv = await pickAsync(snapshot, TURN[snapshot.turn]);
+    if (app.S.gid !== gid || app.S.n !== n || !isRunning()) return; // пока бот думал, всё изменилось
+    if (!mv || !move(mv[0], mv[1])) botStep(1500);          // не вышло: пробуем ещё раз чуть позже
   }, delay);
 }
 
@@ -220,7 +226,7 @@ export function onGuest(m) {
   if (m.resign === app.S.gid) finish(1, 'resign');
   const mv = m.move;
   if (mv && mv.gid === app.S.gid && mv.n === app.S.n) {
-    const allowed = OWNER[TURN[app.S.turn]] === 1 && isSquare(mv.from) && isSquare(mv.to);
+    const allowed = OWNER[TURN[app.S.turn]] === 1 && (mv.from === null || isSquare(mv.from)) && isSquare(mv.to);
     if (!allowed || !move(mv.from, mv.to)) reject = mv.mid;
   }
 

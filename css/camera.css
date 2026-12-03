@@ -10,7 +10,7 @@ body.is3d #bRotL,body.is3d #bRotR,body.is3d #bHome,body.is3d #bTop{display:inlin
 #stage.d3{perspective:calc(var(--bs)*2.4);perspective-origin:50% 40%;touch-action:none;background:radial-gradient(70% 60% at 50% 55%,#1c2230,var(--bg) 100%);border-radius:var(--r);overflow:hidden}
 #board{--yaw:0deg;--tilt:0deg}
 #board.d3{transform-style:preserve-3d;will-change:transform;cursor:grab}
-#board.d3 :is(.pieces,.marks,.bonuses,.piece,.bonus,.ghost,.slab,.slab u,.floor){transform-style:preserve-3d}
+#board.d3 :is(.pieces,.marks,.bonuses,.bombs,.piece,.bonus,.bomb,.ghost,.slab,.slab u,.floor){transform-style:preserve-3d}
 #board.d3 .shadow{transform:translateZ(.5px)}
 .slab{display:none}
 #board.d3 .slab{display:block}

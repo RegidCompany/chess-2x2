@@ -5,7 +5,7 @@ import { app, local } from '../store.js';
 import { $ } from './dom.js';
 import { icon } from './icons.js';
 
-export const cam = { on: false, dragged: false, yaw: 0, tilt: 55, zoom: 1, px: 0, py: 0 };
+export const cam = { on: false, flip: false, dragged: false, yaw: 0, tilt: 55, zoom: 1, px: 0, py: 0 };
 
 const HOME = { yaw: 0, tilt: 55, zoom: 0.88, px: 0, py: 0 };
 const TILT = [0, 80], ZOOM = [0.7, 2.6];
@@ -117,6 +117,7 @@ export function bindCamera() {
   cam.zoom = clamp(asNumber(saved.zoom, HOME.zoom), ZOOM);
   cam.savedTilt = cam.tilt;
   cam.savedZoom = cam.zoom;
+  try { cam.flip = local.get('c2x2.camflip') === '1'; } catch { /* по умолчанию */ }
 
   // слои, которые дают доске толщину
   board.insertAdjacentHTML('beforeend', `<div class="slab"><div class="floor"><i></i><i></i></div>${Array.from({ length: 8 }, (_, i) =>
@@ -134,8 +135,8 @@ export function bindCamera() {
   addEventListener('keydown', (e) => {
     if (!cam.on || e.target.closest?.('input,dialog')) return;
     const k = e.key;
-    if (k === 'ArrowLeft') cam.yaw -= 10;
-    else if (k === 'ArrowRight') cam.yaw += 10;
+    if (k === 'ArrowLeft') cam.yaw += cam.flip ? -10 : 10;
+    else if (k === 'ArrowRight') cam.yaw += cam.flip ? 10 : -10;
     else if (k === 'ArrowUp') cam.tilt = clamp(cam.tilt + 5, TILT);
     else if (k === 'ArrowDown') cam.tilt = clamp(cam.tilt - 5, TILT);
     else if (k === '+' || k === '=') cam.zoom = clamp(cam.zoom * 1.1, ZOOM);
@@ -178,9 +179,9 @@ export function bindCamera() {
       cam.dragged = true;
       if (mode === 'pan') { cam.px += dx; cam.py += dy; limitPan(); } else {
         const dyaw = dx * 0.45, dtilt = -dy * 0.35, now = performance.now(), dt = Math.max(8, now - speed.t);
-        cam.yaw += dyaw;
+        cam.yaw += cam.flip ? dyaw : -dyaw;   // «берём» доску: ближний край идёт за пальцем
         cam.tilt = clamp(cam.tilt + dtilt, TILT);
-        speed = { yaw: speed.yaw * 0.6 + (dyaw / dt) * 0.4, tilt: speed.tilt * 0.6 + (dtilt / dt) * 0.4, t: now };
+        speed = { yaw: speed.yaw * 0.6 + ((cam.flip ? dyaw : -dyaw) / dt) * 0.4, tilt: speed.tilt * 0.6 + (dtilt / dt) * 0.4, t: now };
       }
     }
     apply();
@@ -205,6 +206,12 @@ export function bindCamera() {
     apply();
     save();
   }, { passive: false });
+
+  // свернули вкладку или потеряли окно: отпускаем жесты, чтобы камера не «залипла»
+  const drop = () => { pointers.clear(); pinch = 0; stopCoast(); cam.dragged = false; };
+  addEventListener('blur', drop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) drop(); });
+  stage.addEventListener('lostpointercapture', (e) => release(e));
 
   if (saved.on) setMode(true);
   else apply();

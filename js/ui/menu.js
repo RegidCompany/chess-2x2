@@ -4,6 +4,7 @@ import { finish, toLobby } from '../net/host.js';
 import { guestResign, sendHello } from '../net/guest.js';
 import { $ } from './dom.js';
 import { renderNet, closeResult } from './hud.js';
+import { cam } from './camera.js';
 import { setName, copyText, invite, segmented } from './lobby.js';
 
 const SPEED = [['slow', 'Плавная'], ['normal', 'Обычная'], ['fast', 'Быстрая']];
@@ -28,6 +29,7 @@ export function bindMenu(leave) {
   };
   const speed = segmented($('segSpeed'), 'speed', SPEED, remember);
   $('snd').onchange = $('hints').onchange = remember;
+  $('camFlip').onchange = () => { cam.flip = $('camFlip').checked; local.set('c2x2.camflip', cam.flip ? '1' : '0'); };
   $('nm').onchange = () => setName($('nm').value);
 
   // окна закрываются крестиком и нажатием мимо
@@ -35,6 +37,7 @@ export function bindMenu(leave) {
     dialog.addEventListener('click', (e) => { if (e.target === dialog || e.target.closest('[data-close]')) dialog.close(); });
   }
   $('bMenu').onclick = () => {
+    $('camFlip').checked = cam.flip;
     $('snd').checked = app.settings.snd;
     $('hints').checked = app.settings.hints;
     speed.set(app.settings.speed);

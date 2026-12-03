@@ -8,6 +8,7 @@ import { connAdvice } from './hud.js';
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TIMES = [[0, '∞'], [180, '3'], [300, '5'], [600, '10'], [900, '15'], [1800, '30']];
+const MODES = [['classic', 'Классика'], ['war', 'Бой']];
 const LEVELS = [[0, 'Лёгкие'], [1, 'Обычные'], [2, 'Сложные'], [3, 'Эксперты']];
 
 const cleanCode = (v) => {
@@ -80,6 +81,7 @@ export function invite(button) {
 }
 
 // ---------- лобби ----------
+let modes;
 let times;
 let levels;
 const seats = [];
@@ -97,7 +99,8 @@ export function bindLobby(leave) {
   $('lName').onchange = () => setName($('lName').value);
   $('lName').onkeydown = (e) => { if (e.key === 'Enter') $('lName').blur(); };
 
-  const change = () => setOptions({ limit: +times.get(), level: +levels.get(), bonusOn: $('bon').checked });
+  const change = () => setOptions({ limit: +times.get(), level: +levels.get(), bonusOn: $('bon').checked, mode: modes.get() });
+  modes = segmented($('segMode'), 'mode', MODES, change);
   times = segmented($('segLim'), 'lim', TIMES, change);
   levels = segmented($('segLvl'), 'lvl', LEVELS, change);
   $('bon').onchange = change;
@@ -168,11 +171,13 @@ export function renderLobby(s) {
   $('settings').hidden = app.me !== 0;
   $('summary').hidden = app.me === 0 || !online;
   if (app.me === 0) {
+    modes.set(s.mode || 'classic');
+    $('modeInfo').hidden = s.mode !== 'war';
     times.set(s.limit);
     levels.set(s.level);
     $('bon').checked = s.bonusOn;
   } else {
-    $('summary').textContent = `${s.limit ? `${s.limit / 60} минут` : 'Без лимита времени'}, боты ${LEVELS[s.level][1].toLowerCase()}, ${s.bonusOn ? 'с бонусами' : 'без бонусов'}`;
+    $('summary').textContent = `${s.mode === 'war' ? 'Бой, ' : ''}${s.limit ? `${s.limit / 60} минут` : 'Без лимита времени'}, боты ${LEVELS[s.level][1].toLowerCase()}, ${s.bonusOn ? 'с бонусами' : 'без бонусов'}`;
   }
 
   const a = action(s, online);

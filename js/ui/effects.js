@@ -110,3 +110,35 @@ export function confetti() {
     });
   }
 }
+
+/** Пуля или ракета летит от одной клетки к другой (координаты на экране). */
+export function shoot(layer, from, to, kind, ms) {
+  if (calm()) return;
+  const cell = layer.clientWidth / N;
+  const dx = (to[0] - from[0]) * cell, dy = (to[1] - from[1]) * cell;
+  const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+  spawn(layer, `proj ${kind}`, [
+    { transform: `translate(-50%,-50%) rotate(${ang}deg)`, opacity: 1 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${ang}deg)`, opacity: 1 },
+  ], { duration: ms, easing: 'cubic-bezier(.3,0,.7,.7)' }, (el) => at(el, from[0], from[1]));
+  if (kind === 'rocket') {            // дымный след
+    const steps = Math.max(2, Math.floor(ms / 40));
+    for (let i = 1; i < steps; i++) {
+      setTimeout(() => {
+        const k = i / steps;
+        burst(layer, from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k, '#c9c9c9', 2, 0.25);
+      }, (ms * i) / steps);
+    }
+  }
+}
+
+/** Взрыв: вспышка, кольцо, осколки. size — радиус в клетках. */
+export function blast(layer, x, y, size = 1.5) {
+  spawn(layer, 'flash', [
+    { transform: 'translate(-50%,-50%) scale(.2)', opacity: 1 },
+    { transform: `translate(-50%,-50%) scale(${size * 1.6})`, opacity: 0 },
+  ], { duration: 520, easing: EASE }, (el) => at(el, x, y));
+  ring(layer, x, y, '#ffb347', size * 2.2);
+  burst(layer, x, y, '#ff9d3d', Math.round(10 + size * 8), size * 0.9);
+  burst(layer, x, y, '#fff3b0', 8, size * 0.5);
+}

@@ -2,13 +2,15 @@
 // Все ходы встают в очередь и проигрываются по порядку, ничего не перерисовывается заново.
 import { N, TEAM, VAL, COLORS, NAMES, BONUS, SPEEDS, PIECE_NAMES } from '../core/config.js';
 import { inside } from '../core/rules.js';
+import { HP, WEAPON, WEAPON_NAMES, DAMAGE, BOMB_FUSE } from '../core/war.js';
 import { app } from '../store.js';
 import { pieceSVG } from './pieces.js';
 import { sfx, buzz } from './audio.js';
-import { burst, ring, floatText, shake, toast, calm } from './effects.js';
+import { burst, ring, floatText, shake, toast, calm, shoot, blast } from './effects.js';
 import { damp, moveFrame, sampleCount } from './motion.js';
 import { icon } from './icons.js';
 
+const EASE_OUT = 'cubic-bezier(.2,.8,.2,1)';
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // запас по таймеру нужен только для фоновой вкладки, где анимации стоят
 const done = (anim, ms) => Promise.race([anim.finished.catch(() => {}), sleep(ms + 700)]);
@@ -27,14 +29,15 @@ function reach(anim, ms) {
 
 export function createBoardView(root, { flip, onIdle }) {
   root.innerHTML = '<div class="frame"><i></i><i></i></div><div class="cells"></div><svg class="arrows" viewBox="0 0 14 14"></svg>' +
-    '<div class="bonuses"></div><div class="pieces"></div><div class="marks"></div><div class="fx"></div>';
-  const [, cellsEl, arrows, bonusEl, piecesEl, marksEl, fx] = root.children;
+    '<div class="bonuses"></div><div class="bombs"></div><div class="pieces"></div><div class="marks"></div><div class="fx"></div>';
+  const [, cellsEl, arrows, bonusEl, bombsEl, piecesEl, marksEl, fx] = root.children;
 
   const view = (r, c) => (flip ? [N - 1 - r, N - 1 - c] : [r, c]);
   const cells = new Map();   // "r,c" -> div
   const cellOf = new WeakMap();
   const pieces = new Map();  // id -> { el, body, shadow, r, c, t, color }
   const bonuses = new Map(); // "r,c:type" -> div
+  const bombs = new Map();   // "r,c" -> div с фитилём
 
   let latest = null;
   let gid = null;
@@ -68,13 +71,24 @@ export function createBoardView(root, { flip, onIdle }) {
   function addPiece(id, p, r, c) {
     const el = document.createElement('div');
     el.className = 'piece';
-    el.innerHTML = '<i class="shadow"></i><div class="up"><div class="body"></div></div>';
-    const rec = { el, shadow: el.firstChild, body: el.querySelector('.body'), r, c, t: p.t, color: p.c };
+    el.innerHTML = '<i class="shadow"></i><div class="up"><div class="body"></div><i class="hp"><b></b></i><span class="wp"></span></div>';
+    const rec = { el, shadow: el.firstChild, body: el.querySelector('.body'), hp: el.querySelector('.hp b'), wp: el.querySelector('.wp'), r, c, t: p.t, color: p.c };
     rec.body.innerHTML = pieceSVG(p.t, p.c);
     el.style.transform = pos(r, c);
     piecesEl.appendChild(el);
     pieces.set(id, rec);
     return rec;
+  }
+
+  /** Здоровье и оружие фигуры («Бой»). */
+  function setWar(rec, p) {
+    if (p.h === undefined) return;
+    rec.hp.style.setProperty('--hp', Math.max(0, p.h / HP[p.t]));
+    rec.hp.parentNode.dataset.low = p.h / HP[p.t] <= 0.34 ? '1' : '';
+    const w = WEAPON[p.t];
+    if (rec.weapon !== w) { rec.weapon = w; rec.wp.innerHTML = icon(w); rec.wp.title = WEAPON_NAMES[w]; }
+    rec.wp.dataset.rl = p.rl || '';
+    rec.wp.classList.toggle('cold', !!p.rl);
   }
 
   function setType(rec, t) {
@@ -94,10 +108,13 @@ export function createBoardView(root, { flip, onIdle }) {
       if (rec.r !== r || rec.c !== c) { rec.r = r; rec.c = c; }
       if (!rec.el.classList.contains('dragging')) rec.el.style.transform = pos(r, c);
       setType(rec, p.t);
+      setWar(rec, p);
       rec.el.classList.toggle('shielded', !!p.s);
       rec.el.classList.toggle('frozen', !!s.frozen[p.c]);
     }
     for (const [id, rec] of pieces) if (!alive.has(id)) { rec.el.remove(); pieces.delete(id); }
+    root.dataset.mode = s.mode === 'war' ? 'war' : 'classic';
+    syncBombs(s.bombs || []);
 
     const wanted = new Set();
     for (const b of s.bonuses) {
@@ -123,6 +140,28 @@ export function createBoardView(root, { flip, onIdle }) {
     root.dataset.turn = s.phase === 'play' && s.winner === null ? 'RBYG'[s.turn] : '';
   }
 
+  function bombEl(r, c, fuse) {
+    const key = `${r},${c}`;
+    let d = bombs.get(key);
+    if (!d) {
+      d = document.createElement('div');
+      d.className = 'bomb';
+      d.innerHTML = `<i class="sh"></i><div class="up"><div class="ball">${icon('bomb')}<b></b></div></div>`;
+      d.style.transform = pos(r, c);
+      bombsEl.appendChild(d);
+      bombs.set(key, d);
+    }
+    d.querySelector('b').textContent = fuse;
+    d.dataset.fuse = fuse;
+    return d;
+  }
+
+  function syncBombs(list) {
+    const keep = new Set();
+    for (const b of list) { keep.add(`${b.r},${b.c}`); bombEl(b.r, b.c, Math.min(b.f, BOMB_FUSE)); }
+    for (const [key, d] of bombs) if (!keep.has(key)) { d.remove(); bombs.delete(key); }
+  }
+
   function intro() {
     for (const rec of pieces.values()) {
       const [vr, vc] = view(rec.r, rec.c);
@@ -138,11 +177,12 @@ export function createBoardView(root, { flip, onIdle }) {
   function markLast(ev) {
     for (const d of cells.values()) d.classList.remove('last');
     if (!ev) return;
-    cells.get(ev.from.join())?.classList.add('last');
+    if (ev.from) cells.get(ev.from.join())?.classList.add('last');
     cells.get(ev.to.join())?.classList.add('last');
   }
 
   function drawArrow(ev, duration) {
+    if (!ev.from) { arrows.innerHTML = ''; return; }
     const [r1, c1] = view(...ev.from), [r2, c2] = view(...ev.to);
     const x1 = c1 + 0.5, y1 = r1 + 0.5, x2 = c2 + 0.5, y2 = r2 + 0.5;
     const knight = ev.t === 'N';
@@ -157,6 +197,137 @@ export function createBoardView(root, { flip, onIdle }) {
   }
 
   async function playEvent(ev, factor) {
+    const my = epoch;
+    markLast(ev);
+    if (ev.k === 'b') await playThrow(ev, factor);
+    else if (ev.k === 's') await playShot(ev, factor);
+    else await playMove(ev, factor);
+    if (my !== epoch) return;
+    for (const boom of ev.boom || []) {
+      await playBoom(boom, factor);
+      if (my !== epoch) return;
+    }
+  }
+
+  function announceSkips(ev) {
+    for (const skip of ev.skipped) {
+      if (skip.why === 'freeze') {
+        toast(`Заморозка: ${NAMES[skip.c].toLowerCase()} пропускают ход`);
+        for (const x of pieces.values()) if (x.color === skip.c) x.el.classList.remove('frozen');
+      } else toast(`${NAMES[skip.c]}: ходить нечем, пропуск`);
+    }
+  }
+
+  /** Попадания: полоска здоровья, урон над фигурой, гибель. */
+  function applyHits(hits, k, skipId = null) {
+    for (const h of hits) {
+      if (h.id === skipId) continue;
+      const rec = pieces.get(h.id);
+      const [vr, vc] = view(h.r, h.col);
+      if (h.shield) {
+        sfx.shield();
+        ring(fx, vc, vr, '#9fe8ff', 3.2);
+        floatText(fx, vc, vr, 'Щит', '#9fe8ff', 'shield');
+        rec?.el.classList.remove('shielded');
+        continue;
+      }
+      floatText(fx, vc, vr, `-${h.dmg}`, TEAM[h.c] ? '#7dffb0' : '#ff8a80');
+      if (rec) {
+        rec.hp.style.setProperty('--hp', Math.max(0, h.hp / HP[h.t]));
+        rec.el.classList.remove('hurt');
+        void rec.el.offsetWidth;
+        rec.el.classList.add('hurt');
+      }
+      if (h.dead && rec) {
+        pieces.delete(h.id);
+        sfx.capture();
+        buzz(h.t === 'K' ? 200 : 30);
+        burst(fx, vc, vr, COLORS[h.c], h.t === 'K' ? 44 : 18, h.t === 'K' ? 2.2 : 1);
+        if (h.t === 'K' || VAL[h.t] >= 5) shake(root, h.t === 'K' ? 2.2 : 1);
+        const spin = Math.random() < 0.5 ? -1 : 1;
+        rec.body.animate([
+          { transform: 'none', opacity: 1 },
+          { transform: `translate(${spin * 55}%, -90%) rotate(${spin * 200}deg) scale(1.2)`, opacity: 0.9, offset: 0.45 },
+          { transform: `translate(${spin * 100}%, 20%) rotate(${spin * 420}deg) scale(.1)`, opacity: 0 },
+        ], { duration: 520 * k, easing: 'ease-out', fill: 'forwards' });
+        sleep(540 * k).then(() => rec.el.remove());
+      }
+    }
+  }
+
+  /** Выстрел: стрелок остаётся на месте, к цели летит пуля или ракета. */
+  async function playShot(ev, factor) {
+    const my = epoch, k = speed() * factor;
+    const rec = pieces.get(ev.id);
+    const [r1, c1] = view(...ev.from), [r2, c2] = view(...ev.to);
+    const rocket = ev.w === 'bazooka';
+    const flight = Math.round((rocket ? 480 : 260) * k * (0.6 + Math.hypot(r2 - r1, c2 - c1) / 8));
+    busyUntil = Date.now() + flight + 900 * k;
+    markLast(ev);
+    sfx[rocket ? 'rocket' : 'pistol']();
+    rec?.body.animate([
+      { transform: 'none' },
+      { transform: `translate(${Math.sign(c1 - c2) * 12}%, ${Math.sign(r1 - r2) * 12}%) scale(1.1)`, offset: 0.25 },
+      { transform: 'none' },
+    ], { duration: 320 * k, easing: EASE_OUT });
+    ring(fx, c1, r1, rocket ? '#ffb347' : '#fff', 1.4);
+    shoot(fx, [c1, r1], [c2, r2], rocket ? 'rocket' : 'bullet', flight);
+    await sleep(flight);
+    if (my !== epoch) return;
+    if (rocket) { blast(fx, c2, r2, 1.4); shake(root, 0.8); sfx.boom(); }
+    else { burst(fx, c2, r2, '#ffe9a8', 7, 0.5); }
+    buzz(20);
+    applyHits(ev.hits, k);
+    await sleep(380 * k);
+    if (my !== epoch) return;
+    announceSkips(ev);
+  }
+
+  /** Бросок бомбы: падает сверху, дальше горит фитиль. */
+  async function playThrow(ev, factor) {
+    const my = epoch, k = speed() * factor;
+    const [r, c] = ev.to;
+    busyUntil = Date.now() + 700 * k + 400;
+    sfx.lift();
+    const el = bombEl(r, c, BOMB_FUSE);
+    const [vr, vc] = view(r, c);
+    el.animate([
+      { transform: `${pos(r, c)} translateY(-420%) scale(1.9)`, opacity: 0 },
+      { transform: `${pos(r, c)} translateY(0) scale(1)`, opacity: 1, offset: 0.7, easing: 'cubic-bezier(.5,0,1,.6)' },
+      { transform: `${pos(r, c)} translateY(-18%) scale(1)`, offset: 0.85 },
+      { transform: `${pos(r, c)} translateY(0)`, opacity: 1 },
+    ], { duration: 700 * k, easing: 'ease-in' });
+    await sleep(640 * k);
+    if (my !== epoch) return;
+    ring(fx, vc, vr, '#ffb347', 2.2);
+    sfx.thud();
+    floatText(fx, vc, vr, 'Бомба', '#ffb347', 'bomb');
+    toast(`${NAMES[ev.c]} бросили бомбу`);
+    announceSkips(ev);
+  }
+
+  /** Взрыв: все в радиусе получают урон, свои тоже. */
+  async function playBoom(boom, factor) {
+    const my = epoch, k = speed() * factor;
+    const [vr, vc] = view(boom.r, boom.c);
+    const el = bombs.get(`${boom.r},${boom.c}`);
+    busyUntil = Date.now() + 900 * k;
+    el?.querySelector('.ball')?.animate([
+      { transform: 'scale(1)' }, { transform: 'scale(1.35)', offset: 0.5 }, { transform: 'scale(1)' }, { transform: 'scale(1.5)' },
+    ], { duration: 360 * k });
+    await sleep(360 * k);
+    if (my !== epoch) return;
+    el?.remove();
+    bombs.delete(`${boom.r},${boom.c}`);
+    blast(fx, vc, vr, 2.4);
+    sfx.boom();
+    buzz(120);
+    shake(root, 1.6);
+    applyHits(boom.hits, k);
+    await sleep(520 * k);
+  }
+
+  async function playMove(ev, factor) {
     const my = epoch;
     const rec = pieces.get(ev.id);
     if (!rec) return;
@@ -239,6 +410,8 @@ export function createBoardView(root, { flip, onIdle }) {
   }
 
   function impact(ev, r, c, k) {
+    if (ev.hits?.length) applyHits(ev.hits, k, ev.cap?.id ?? null);   // «Бой»: урон и гибель, кроме убитого ударом
+    if (ev.hits?.length && ev.blocked) { sfx.capture(); return; }
     if (ev.blocked) {
       sfx.shield();
       ring(fx, c, r, '#9fe8ff', 3.2);
@@ -342,6 +515,8 @@ export function createBoardView(root, { flip, onIdle }) {
     pieces.clear();
     for (const d of bonuses.values()) d.remove();
     bonuses.clear();
+    for (const d of bombs.values()) d.remove();
+    bombs.clear();
     fx.innerHTML = '';
     arrows.innerHTML = '';
   }
@@ -391,7 +566,8 @@ export function createBoardView(root, { flip, onIdle }) {
         if (t && sel) d.style.setProperty('--wave', `${Math.max(Math.abs(t.r - sel[0]), Math.abs(t.c - sel[1])) * 22}ms`);
         d.classList.toggle('sel', !!sel && sel.join() === key);
         d.classList.toggle('move', !!t && !t.capture);
-        d.classList.toggle('capture', !!t && t.capture);
+        d.classList.toggle('capture', !!t && t.capture && !t.shot);
+        d.classList.toggle('shot', !!t && !!t.shot);
         d.classList.toggle('risk', !!t && t.risk);
         d.classList.toggle('danger', danger.has(key));
       }

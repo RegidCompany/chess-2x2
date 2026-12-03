@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/hud.css">
 <link rel="stylesheet" href="css/camera.css">
+<link rel="stylesheet" href="css/war.css">
 <link rel="stylesheet" href="css/effects.css">
 <link rel="modulepreload" href="js/main.js">
 </head>
@@ -44,6 +45,8 @@
     </div>
     <ul id="seats"></ul>
     <div id="settings">
+      <div class="field"><span>Режим</span><div class="seg" id="segMode"></div></div>
+      <p id="modeInfo" class="note" hidden>У фигур есть здоровье и оружие: нож у пешки и короля, пистолет у коня и слона, базука у ладьи и ферзя. Раз в 8 ходов можно бросить бомбу.</p>
       <div class="field"><span>Время команды, мин</span><div class="seg" id="segLim"></div></div>
       <div class="field"><span>Боты</span><div class="seg" id="segLvl"></div></div>
       <label class="field switch"><span>Бонусы на доске</span><input type="checkbox" id="bon"><i></i></label>
@@ -75,6 +78,7 @@
       <button id="stNew" class="primary" hidden>Новая партия</button>
     </div>
     <div id="social">
+      <button class="icon" id="bBomb" data-icon="bomb" aria-label="Бросить бомбу" title="Бросить бомбу" hidden></button>
       <button class="icon" id="bPing" data-icon="pin" aria-label="Показать клетку напарнику" title="Показать клетку напарнику"></button>
       <button class="icon" id="bEmo" data-icon="smile" aria-label="Реакция" aria-expanded="false"></button>
       <span id="emotes" hidden></span>
@@ -96,6 +100,7 @@
   <div class="dh"><h3>Меню</h3><button class="icon" data-icon="x" data-close aria-label="Закрыть"></button></div>
   <label class="field"><span>Ваше имя</span><input id="nm" maxlength="16" placeholder="Как вас зовут?" autocomplete="off"></label>
   <div class="field"><span>Скорость анимации</span><div class="seg" id="segSpeed"></div></div>
+  <label class="field switch"><span>Камера 3D: обратное вращение</span><input type="checkbox" id="camFlip"><i></i></label>
   <label class="field switch"><span>Звук и вибрация</span><input type="checkbox" id="snd"><i></i></label>
   <label class="field switch"><span>Подсказки об опасности</span><input type="checkbox" id="hints"><i></i></label>
   <div class="stack">
@@ -109,6 +114,7 @@
     <p><b>Команды.</b> Вы с другом против двух ботов. Хост играет красными снизу, друг жёлтыми сверху. Ходят по кругу: красные, синие, жёлтые, зелёные.</p>
     <p><b>Победа.</b> Съешьте любого короля ботов. Если съеден король кого-то из вас или вышло время, побеждают боты. Шаха и рокировки нет, пешка становится ферзём на 11-й линии.</p>
     <p><b>Бонусы.</b> Щит спасает фигуру от одного удара. Заморозка: следующий соперник пропускает ход. Время: +30 секунд вам, а если бонус взял бот, вы теряете 15.</p>
+    <p><b>Режим «Бой».</b> У каждой фигуры есть здоровье (полоска над ней). Пешка и король бьют ножом вплотную (урон 2). Конь и слон стреляют из пистолета по любой цели в зоне своего удара на расстоянии от 2 клеток (урон 1). Ладья и ферзь стреляют из базуки (урон 3, соседним клеткам по 1, перезарядка 3 хода). Выстрел или бомба тратят ход. Кнопка с бомбой: выберите клетку, через 3 хода фитиль сгорит, и бомба ранит всех рядом, своих тоже. Следующая бомба через 8 ходов. Щит гасит один удар.</p>
     <p><b>Подсказки.</b> Красная рамка: вашу фигуру могут забрать. Оранжевая точка: на этой клетке опасно. Метка на клетку видна напарнику.</p>
     <p><b>Если друг пропал.</b> Партия встаёт на паузу, время не идёт.</p>
   </details>
